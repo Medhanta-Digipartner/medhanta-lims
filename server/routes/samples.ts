@@ -3,9 +3,9 @@ import { z } from 'zod';
 import type { Sql, Tx } from '../db.js';
 import { audit } from '../audit.js';
 import { parseId, requirePermission } from '../auth.js';
-import { usableItem } from '../master.js';
+import { usableItem, type MasterMaterial, type MasterProduct } from '../master.js';
 import { LOT_USABLE, LOT_WAITING, batchWaiting, type BatchRead, type LotRead } from '../links.js';
-import { EDITION_NAME } from '../../shared/engine/links.js';
+import { EDITION_NAME, type Edition } from '../../shared/engine/links.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
 import { SAMPLING_DETAILS, identityContainers, limitFor, sampledProblem, samplingPlan, limitText, limitWords, outOfTrend, purposeLimits, sampleOnly, testApplies, type SpecDoc, type SpecTest } from '../../shared/master/spec.js';
 import { OOT_ANSWERS, approvalProblems, ootRefusal, rejectionRefusal, sampleDecision, type TestState } from '../../shared/engine/sample.js';
@@ -36,6 +36,18 @@ type Of = 'material' | 'product';
 // A monitoring sample (server/routes/em.ts) is of a room of master data or a water system (its itemId 'water:PW').
 type From = 'mms' | 'truebatch';
 const OF: Record<From, Of> = { mms: 'material', truebatch: 'product' };
+/**
+ * What a TrueBatch batch (or its in-process request) is sampled as: a product of master data, except a TrueBatch API
+ * batch: its API (active substance) is a MATERIAL of master data, so its sample is a material sample whose lot number
+ * is the batch number, tested against the material's effective specification (TrueBatch API takes only a MATERIAL CoA).
+ */
+export const batchItemOf = (edition: Edition | undefined): Of => (edition === 'truebatch_api' ? 'material' : 'product');
+/** The master-data item of a TrueBatch batch's product code (a material for TrueBatch API), or undefined. */
+export async function batchItem(app: FastifyInstance, edition: Edition | undefined, code: string | null) {
+  const of = batchItemOf(edition);
+  const list: (MasterMaterial | MasterProduct)[] = of === 'material' ? await app.master.materials() : await app.master.products();
+  return { of, m: code ? list.find((p) => p.code === code) : undefined };
+}
 export interface SampleItem { of: Of | 'room' | 'water'; itemId: string; code: string; name: string }
 /** A monitoring sample: the plan version, point and sampling it was taken for, as taken (server/routes/em.ts). */
 export interface MonitoringTaken {
@@ -240,11 +252,15 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
         ...(await sentBack(sql, l.lotNumber)) });
     }
     if (batches.state === 'ok') for (const b of batches.value) {
-      const specs = b.productCode ? await effectiveSpecs(sql, 'product', b.productCode) : [];
-      requests.push({ source: 'truebatch' as const, lotNo: b.batchNumber, of: 'product' as const, itemId: null, code: b.productCode ?? '', name: b.productName ?? specs[0]?.header.name ?? null,
+      // A TrueBatch API batch: the material of master data by the API's code (its specification is keyed by item id).
+      const { of, m } = await batchItem(app, b.edition, b.productCode);
+      const specs = of === 'material' ? (m ? await effectiveSpecs(sql, 'material', m.itemId) : []) : b.productCode ? await effectiveSpecs(sql, 'product', b.productCode) : [];
+      requests.push({ source: 'truebatch' as const, lotNo: b.batchNumber, of, itemId: of === 'material' ? m?.itemId ?? null : null, code: b.productCode ?? '', name: b.productName ?? specs[0]?.header.name ?? null,
         status: b.status, shown: batchShown(b), asOf: b.dataAsOf, stock: b.quantity,
         specs: specs.map(({ header, ...x }) => ({ ...x, number: header.number, type: header.type, market: header.market ?? null, sampling: header.sampling ?? null })),
-        noSpec: specs.length ? null : `No effective specification for ${b.productCode ?? 'this product'}.`, sampleNo: await releaseSample(sql, 'product', b.batchNumber) });
+        noSpec: specs.length ? null : of === 'material' && b.productCode && !m ? `Material ${b.productCode} of batch ${b.batchNumber} is not in master data.`
+          : `No effective specification for ${b.productCode ?? (of === 'material' ? 'this material' : 'this product')}.`,
+        sampleNo: await releaseSample(sql, of, b.batchNumber) });
     }
     return { links: { mms: lots.state, truebatch: batches.state } satisfies Record<From, LinkState>, requests };
   });
@@ -265,7 +281,7 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
     const b = parsed.data;
     const user = req.user!;
     const lotNo = b.source === 'mms' ? b.lotNumber : b.batchNumber;
-    const of = OF[b.source];
+    let of = OF[b.source];
     const name = PROVIDER_NAME[b.source];
     const what = b.source === 'mms' ? 'lot' : 'batch';
     try {
@@ -297,9 +313,11 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
           const t = read.value as BatchRead | null;
           if (!t) throw new SampleError(409, 'not_found', [`Batch ${lotNo} is not in TrueBatch.`]);
           if (!batchWaiting(t)) throw new SampleError(409, 'not_waiting', [`Batch ${lotNo} is ${t.released ? 'already released' : t.status.toLowerCase().replaceAll('_', ' ')} in TrueBatch: a batch is sampled from production until it is released, never when rejected.`]);
-          const m = (await app.master.products()).find((p) => p.code === t.productCode);
-          if (!m) throw new SampleError(409, 'unknown_item', [`Product ${t.productCode ?? '—'} of batch ${lotNo} is not in master data.`]);
-          const ok = usableItem([m], m.itemId, 'product');
+          // A TrueBatch API batch is of a material (its API), any other of a product.
+          const { of: kind, m } = await batchItem(app, t.edition, t.productCode);
+          if (!m) throw new SampleError(409, 'unknown_item', [`${kind === 'material' ? 'Material' : 'Product'} ${t.productCode ?? '—'} of batch ${lotNo} is not in master data.`]);
+          const ok = usableItem([m], m.itemId, kind);
+          of = kind;
           item = { of, itemId: ok.itemId, code: ok.code, name: ok.name };
           source = { from: 'truebatch', asOf: t.dataAsOf, shown: batchShown(t) };
         }
