@@ -5,7 +5,7 @@ import { migrate } from '../db/migrate.js';
 import { buildApp } from '../server/app.js';
 import globalSetup from '../test/global-setup.js';
 import { TEST_DATABASE_URL, TEST_PROOF_KEY, fakeMaster, fakeSignOn, seedUser } from '../test/helpers.js';
-import { E2E_LB, E2E_LQ, E2E_MAKER_ID, E2E_PACK_ID, E2E_QMS, E2E_TRADER_ID, E2E_MATERIAL_ID, E2E_RETEST_ID, E2E_MMS, E2E_PORT, E2E_QUAL, E2E_RECRUITMENT, E2E_SCHEMA, E2E_TB, USERS } from './config.js';
+import { E2E_IDENT_ID, E2E_LB, E2E_LQ, E2E_MAKER_ID, E2E_PACK_ID, E2E_QMS, E2E_TRADER_ID, E2E_MATERIAL_ID, E2E_RETEST_ID, E2E_MMS, E2E_PORT, E2E_QUAL, E2E_RECRUITMENT, E2E_SCHEMA, E2E_TB, USERS } from './config.js';
 import { link, links, logbookClient, qmsClient, truebatchClient, type Link } from '../server/links.js';
 import { seedMasterData } from './master-data.js';
 
@@ -49,6 +49,9 @@ await rc.unsafe(`drop schema if exists ${E2E_MMS} cascade; create schema ${E2E_M
   insert into ${E2E_MMS}.lot_v1 (lot_number, kind, material_master_id, material_code, status, expiry_date, stock, unit, supplier_id, manufacturer_id, manufacturer_batch_no) values
     ('PK-1', 'material', '${E2E_PACK_ID}', 'PM-041', 'quarantine', '2030-06-30', 400, 'kg', '${E2E_TRADER_ID}', '${E2E_MAKER_ID}', 'DPC-2601'),
     ('PK-2', 'material', '${E2E_PACK_ID}', 'PM-041', 'quarantine', '2030-06-30', 400, 'kg', '${E2E_TRADER_ID}', '${E2E_MAKER_ID}', 'DPC-2602');
+  -- The specification-pick journey: a lot of RM-077 in 2 drums, identified drum by drum (LIMS-08).
+  insert into ${E2E_MMS}.lot_v1 (lot_number, kind, material_master_id, material_code, status, expiry_date, stock, unit) values
+    ('RM-ID1', 'material', '${E2E_IDENT_ID}', 'RM-077', 'quarantine', '2030-06-30', 17.69, 'kg');
   grant usage on schema ${E2E_MMS} to lims_app; grant select on all tables in schema ${E2E_MMS} to lims_app;`);
 // TrueBatch Liquids' lab_request_v1 (the in-process journey): the bulk test of batch DEM-IPC-01, open.
 await rc.unsafe(`drop schema if exists ${E2E_LQ} cascade; create schema ${E2E_LQ};

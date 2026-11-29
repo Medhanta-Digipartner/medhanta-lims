@@ -337,6 +337,45 @@ describe('the chain of custody (LIMS-07)', () => {
   });
 });
 
+describe('an in-process specification is for in-process samples only (e2e 30 Nov: a release sample was registered on SPEC-IP-…)', () => {
+  // A bulk oral solution with an in-process specification (its number sorts first) and a release specification.
+  beforeAll(async () => {
+    await t.owner.unsafe(`insert into ${S.tb}.batch_fact_v1 (batch_number, product_code, product_name, record_kind, status, completed_at, released, good_quantity, good_unit)
+      values ('TL26005', 'LQ-005', 'Examlorin oral solution 5 mg/5 mL', 'PROCESSING', 'COMPLETED', now(), false, 19.8, 'L')`);
+    t.master.products_.push({ ...item('prd-lq', 'LQ-005', 'Examlorin oral solution 5 mg/5 mL'), strength: '5 mg/5 mL', dosageForm: 'oral solution' });
+    const head = (number: string, type: string) => ({ of: 'product', itemId: 'prd-lq', code: 'LQ-005', name: 'Examlorin oral solution 5 mg/5 mL', type, number, pharmacopoeia: 'In-house' });
+    const assay = { key: 'assay', name: 'Assay', method: { masterId: 1, code: 'QC-M-001', name: 'Assay by HPLC' }, result: 'run/result/result', limitType: 'range',
+      limit: { low: '95.0', high: '105.0', unit: '%' }, values: {}, use: 'release and stability' };
+    for (const [k, doc] of [['ipLq', { header: head('SPEC-IP-LQ-005', 'In-process'), tests: [{ ...assay, ipcField: 'bulk-test.assay' }] }],
+      ['lq', { header: head('SPEC-LQ-005', 'Finished product'), tests: [assay] }]] as const) {
+      const r = await as('author', 'POST', '/api/masters', { kind: 'spec', doc });
+      expect(r.statusCode, r.body).toBe(200);
+      specs[k] = (r.json() as { id: number }).id;
+      for (const st of ['in_review', 'approved', 'effective']) await t.owner`update master_versions set state = ${st} where id = ${specs[k]!}`;
+    }
+  });
+  const registerBatch = (over: object = {}) => as('sampler', 'POST', '/api/samples', { source: 'truebatch', batchNumber: 'TL26005', specVersionId: specs.lq, quantity: '500 mL', purpose: 'release', ...over });
+
+  it('LIMS-05 the batch waits with its release specification first (what the Register dialog offers), the in-process one after it', async () => {
+    const req = (await as('sampler', 'GET', '/api/sample-requests')).json() as { requests: { lotNo: string; specs: { id: number; number: string; type: string }[] }[] };
+    expect(req.requests.find((x) => x.lotNo === 'TL26005')!.specs.map((x) => [x.number, x.type])).toEqual([['SPEC-LQ-005', 'Finished product'], ['SPEC-IP-LQ-005', 'In-process']]);
+  });
+
+  it('LIMS-05 a release (or retest or stability) sample on an in-process specification is refused in plain words; on the release specification it is registered', async () => {
+    for (const purpose of ['release', 'retest', 'stability']) {
+      const r = await registerBatch({ specVersionId: specs.ipLq, purpose });
+      expect(r.statusCode, r.body).toBe(409);
+      expect(r.json()).toMatchObject({ error: 'in_process_spec', problems: ['SPEC-IP-LQ-005 is an in-process specification: it is used only for in-process samples, taken from a TrueBatch lab request (Samples, In-process requests). '
+        + `Register this ${purpose === 'release' ? 'release' : purpose} sample on SPEC-LQ-005 version 1.`] });
+    }
+    const ok = await registerBatch();
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect((await detail(ok.json().id)).spec).toMatchObject({ header: { number: 'SPEC-LQ-005' } });
+    // An investigation sample may still be tested against the in-process specification (an in-process failure looked into).
+    expect((await registerBatch({ specVersionId: specs.ipLq, purpose: 'investigation' })).statusCode).toBe(200);
+  });
+});
+
 describe('who may do what (LIMS-43)', () => {
   it('LIMS-43 only lims.sample.register registers samples and records entries; lims.view reads them; others neither', async () => {
     const [s] = await t.owner<{ id: number }[]>`select id::int from samples order by id limit 1`;

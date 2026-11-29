@@ -8,9 +8,14 @@ import { Picker } from '../designer/ui.js';
 import { PROVIDER_NAME } from '../../../shared/engine/links.js';
 import { SAMPLE_PURPOSES, type SamplePurpose } from '../../../shared/engine/sample.js';
 import { plainSource, plantText } from '../../../shared/plant-time.js';
-import { SAMPLING_DETAILS, STARTING_MATERIALS, sampledProblem } from '../../../shared/master/spec.js';
+import { SAMPLING_DETAILS, STARTING_MATERIALS, inProcessSpecRefusal, sampledProblem } from '../../../shared/master/spec.js';
 import { l19SamplingPlan } from '../../../shared/templates/index.js';
 import { PURPOSE_LABEL, registerSample, specsFor, type From, type SampleRequest, type SpecChoice } from './api-samples.js';
+
+// Whether a specification may be picked for a sample of this purpose, the first that may (the default), and why none.
+const usable = (x: SpecChoice, purpose: SamplePurpose) => !inProcessSpecRefusal(x, purpose, []);
+const firstFor = (specs: SpecChoice[], purpose: SamplePurpose) => specs.find((x) => usable(x, purpose))?.id ?? null;
+const noneFor = (specs: SpecChoice[], purpose: SamplePurpose) => inProcessSpecRefusal(specs[0]!, purpose, []) ?? '';
 
 export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'release' }: { from: SampleRequest | { hand: From }; onDone: (id: number) => void; onCancel: () => void; purpose?: SamplePurpose }) {
   const hand = 'hand' in from ? from.hand : null;
@@ -20,7 +25,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
   const [md, setMd] = useState<MasterData | null>(null);
   const [item, setItem] = useState<{ id: string; code: string; name: string } | null>(null);
   const [specs, setSpecs] = useState<SpecChoice[] | null>(hand ? null : (from as SampleRequest).specs);
-  const [specId, setSpecId] = useState<number | null>(hand ? null : (from as SampleRequest).specs[0]?.id ?? null);
+  const [specId, setSpecId] = useState<number | null>(hand ? null : firstFor((from as SampleRequest).specs, initial));
   const [quantity, setQuantity] = useState('');
   const [containers, setContainers] = useState('');
   // LIMS-05: the specification's sampling plan: containers received → containers to sample; the numbers sampled.
@@ -35,10 +40,13 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
   useEffect(() => {
     if (!hand || !item) return;
     setSpecs(null);
-    specsFor(source === 'mms' ? 'material' : 'product', item.id).then((s) => { setSpecs(s); setSpecId(s[0]?.id ?? null); }, (e) => setError(plainError(e)));
+    specsFor(source === 'mms' ? 'material' : 'product', item.id).then((s) => { setSpecs(s); setSpecId(firstFor(s, purpose)); }, (e) => setError(plainError(e)));
   }, [hand, item, source]);
 
-  const spec = specs?.find((x) => x.id === specId);
+  // An in-process specification is for in-process samples only (picked from a TrueBatch lab request): not offered
+  // for a release, retest or stability sample.
+  const offered = specs?.filter((x) => usable(x, purpose)) ?? null;
+  const spec = offered?.find((x) => x.id === specId);
   const every = !!spec?.identity && STARTING_MATERIALS.includes(spec.type);
   const planned = purpose === 'release' && !!spec && (!!spec.sampling || every);
   const N = Number(received);
@@ -49,7 +57,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
     setSampledErr('');
     if (!lotNo.trim()) return setError(`Give the ${what} number.`);
     if (hand && !item) return setError(`Pick the ${source === 'mms' ? 'material' : 'product'}.`);
-    if (!specId) return setError('There is no effective specification to test it against.');
+    if (!spec) return setError(specs?.length ? noneFor(specs, purpose) : 'There is no effective specification to test it against.');
     if (!/^\d+(\.\d+)?\s*\S/.test(quantity.trim())) return setError('Give the quantity with its unit, e.g. 120 g.');
     const n = containers.trim() ? Number(containers) : undefined;
     if (n !== undefined && (!Number.isInteger(n) || n < 1)) return setError('Containers sampled: a whole number, 1 or more.');
@@ -58,7 +66,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
     setBusy(true);
     try {
       const r = await registerSample({ source, ...(source === 'mms' ? { lotNumber: lotNo.trim() } : { batchNumber: lotNo.trim() }),
-        ...(hand ? { byHand: true, itemId: item!.id } : {}), specVersionId: specId, quantity: quantity.trim(), ...(planned ? { received: N, sampled: numbers } : n ? { containers: n } : {}), purpose });
+        ...(hand ? { byHand: true, itemId: item!.id } : {}), specVersionId: spec.id, quantity: quantity.trim(), ...(planned ? { received: N, sampled: numbers } : n ? { containers: n } : {}), purpose });
       onDone(r.id);
     } catch (err) { setError(plainError(err)); setBusy(false); }
   };
@@ -82,10 +90,11 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
             <dt>From {PROVIDER_NAME[source]}</dt><dd>{plantText(plainSource((from as SampleRequest).shown))}</dd>
           </dl>
         )}
-        {specs && (specs.length === 0 ? <p className="error">No effective specification for this item: a sample is tested against the effective version only.</p> : (
+        {specs && offered && (specs.length === 0 ? <p className="error">No effective specification for this item: a sample is tested against the effective version only.</p>
+          : offered.length === 0 ? <p className="error">{noneFor(specs, purpose)}</p> : (
           <label>Specification
-            <select aria-label="Specification" value={specId ?? ''} onChange={(e) => setSpecId(Number(e.target.value))} disabled={specs.length === 1}>
-              {specs.map((s) => <option key={s.id} value={s.id}>{s.number}, version {s.versionNo} ({s.type}{s.market ? `, ${s.market}` : ''})</option>)}
+            <select aria-label="Specification" value={spec?.id ?? ''} onChange={(e) => setSpecId(Number(e.target.value))} disabled={offered.length === 1}>
+              {offered.map((s) => <option key={s.id} value={s.id}>{s.number}, version {s.versionNo} ({s.type}{s.market ? `, ${s.market}` : ''})</option>)}
             </select>
           </label>
         ))}
@@ -97,7 +106,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
             if (every && Number.isInteger(k) && k >= 1 && k <= 500) setSampled(Array.from({ length: k }, (_, i) => i + 1).join(', '));
           }} /></label>
             : <label>Containers sampled<input aria-label="Containers sampled" inputMode="numeric" value={containers} onChange={(e) => setContainers(e.target.value)} placeholder="optional" /></label>}
-          <label>Purpose<select aria-label="Purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as SamplePurpose)}>
+          <label>Purpose<select aria-label="Purpose" value={purpose} onChange={(e) => { const p = e.target.value as SamplePurpose; setPurpose(p); if (specs && !specs.some((x) => x.id === specId && usable(x, p))) setSpecId(firstFor(specs, p)); }}>
             {SAMPLE_PURPOSES.map((p) => <option key={p} value={p}>{PURPOSE_LABEL[p]}</option>)}</select></label>
         </div>
         {planned && (

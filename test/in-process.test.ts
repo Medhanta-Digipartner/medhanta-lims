@@ -184,8 +184,9 @@ describe('on the server', () => {
     expect(ok.statusCode, ok.body).toBe(200);
     const no = (ok.json() as { coaNo: string }).coaNo;
     expect(no).toMatch(/^IPR\d{7}$/);
-    const [coa] = await t.owner.unsafe(`select purpose, request_id from ${t.schema}_report.coa_v1 where coa_number = '${no}'`);
-    expect(coa).toEqual({ purpose: 'in_process', request_id: 'B26101/blend' });
+    const [coa] = await t.owner.unsafe(`select purpose, request_id, spec_type from ${t.schema}_report.coa_v1 where coa_number = '${no}'`);
+    // spec_type (appended, 0034): the specification's type, so TrueBatch can refuse an in-process one at QC approval.
+    expect(coa).toEqual({ purpose: 'in_process', request_id: 'B26101/blend', spec_type: 'In-process' });
     // Matched by the request test's code ('bu'); ipc_field is the TrueBatch field it fills ('results'), ipc_code the code.
     const rows = await t.owner.unsafe(`select test_key, reported, request_id, purpose, individual_values::text[] as individual, figure, ipc_field, ipc_code from ${t.schema}_report.result_v1 where coa_number = '${no}'`);
     expect(rows).toEqual([{ test_key: 'bu', reported: '100.1', request_id: 'B26101/blend', purpose: 'in_process', individual: values, figure: 'mean', ipc_field: 'results', ipc_code: 'bu' }]);

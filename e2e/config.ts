@@ -35,6 +35,10 @@ export const E2E_TRADER_ID = '00000000-0000-4000-8000-0000000000f2';
 // and its product.
 export const E2E_LQ = `${E2E_SCHEMA}_lq`;
 export const E2E_IPC_PRODUCT_ID = '00000000-0000-4000-8000-000000000104';
+// The specification-pick journey (e2e 30 Nov 2026): a bulk oral solution with an in-process and a release specification,
+// and a starting material whose identity is tested on each container (its lot RM-ID1 waits in MMS).
+export const E2E_SPK_PRODUCT_ID = '00000000-0000-4000-8000-000000000105';
+export const E2E_IDENT_ID = '00000000-0000-4000-8000-000000000077';
 // Invented test people and the Medhanta QLIMS permissions core gives them.
 export const USERS: Record<string, Permission[]> = {
   op1: ['lims.analysis.perform'],

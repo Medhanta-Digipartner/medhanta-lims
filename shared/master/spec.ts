@@ -282,7 +282,7 @@ export const testApplies = (t: SpecTest, purpose: string, only: readonly string[
 export const purposeLimits = (purpose: string): 'release' | 'stability' => (purpose === 'stability' ? 'stability' : 'release');
 
 /** The tests of a specification done by a method that apply to a sample's purpose (release tests, or stability tests). */
-export function testsFor(doc: SpecDoc, methodMasterId: number, purpose: string): SpecTest[] {
+export function testsFor(doc: Pick<SpecDoc, 'tests'>, methodMasterId: number, purpose: string): SpecTest[] {
   const on = purposeLimits(purpose);
   return doc.tests.filter((t) => t.method.masterId === methodMasterId && (t.use === 'release and stability' || t.use === on));
 }
@@ -303,6 +303,32 @@ export function testsForAnalysis(doc: SpecDoc, methodMasterId: number, purpose: 
   if (!ids.length) return { problem: 'This method does no identity test of the sample: start it without a container.' };
   if (container > perContainer) return { problem: `The sample was taken from ${perContainer} container${perContainer === 1 ? '' : 's'}: pick 1 to ${perContainer}.` };
   return { tests: ids };
+}
+
+/**
+ * LIMS-08, for the Start dialog (the same rule as testsForAnalysis): whether an analysis by this method names the
+ * container whose identity it tests: 'needed' when the method does only identity tests of the sample (it cannot start
+ * without one), 'optional' when it does other tests too (without a container it does those), null when no container
+ * is named (the sample is not identified container by container, or the method does no identity test).
+ */
+export function containerChoice(doc: Pick<SpecDoc, 'tests'>, methodMasterId: number, purpose: string, perContainer: number | null): 'needed' | 'optional' | null {
+  if (perContainer === null) return null;
+  const all = testsFor(doc, methodMasterId, purpose);
+  if (!all.some((t) => t.identity)) return null;
+  return all.some((t) => !t.identity) ? 'optional' : 'needed';
+}
+
+/**
+ * An in-process specification (type In-process) is for in-process samples only: they are made by picking a TrueBatch
+ * lab request (server/routes/in-process.ts), never registered. A registered release, retest or stability sample is
+ * refused on it (e2e 30 Nov 2026: a release sample registered on SPEC-IP-… gave a "certificate" of in-process tests);
+ * an investigation sample may still be tested against it. `others`: the effective specifications it may use instead.
+ */
+export function inProcessSpecRefusal(spec: { number: string; type: string }, purpose: string, others: { number: string; versionNo: number }[]): string | null {
+  if (spec.type !== 'In-process' || purpose === 'investigation' || purpose === 'in_process') return null;
+  return `${spec.number} is an in-process specification: it is used only for in-process samples, taken from a TrueBatch lab request (Samples, In-process requests). `
+    + (others.length ? `Register this ${purpose} sample on ${others.map((x) => `${x.number} version ${x.versionNo}`).join(' or ')}.`
+      : `There is no effective ${purpose === 'stability' ? 'stability or release' : 'release'} specification for this item: QA makes one effective first.`);
 }
 
 /** A test's limit in words, as the certificate and the published results show it ("98.0 to 102.0 %", "NMT 0.5 %"). */

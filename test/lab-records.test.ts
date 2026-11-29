@@ -4,7 +4,7 @@ import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { call, freshApp, login, proofFor, seedUser, validatedOutside, type TestApp } from './helpers.js';
 import { small } from './engine-fixture.js';
 import { approvalProblems, type TestState } from '../shared/engine/sample.js';
-import { identityContainers, sampledProblem, samplingPlan, specChecks, specSchema, testsForAnalysis, type SpecDoc } from '../shared/master/spec.js';
+import { containerChoice, identityContainers, sampledProblem, samplingPlan, specChecks, specSchema, testsForAnalysis, type SpecDoc } from '../shared/master/spec.js';
 import { outsideCheckRefusal, outsideEntryRefusal, outsideFigure } from '../shared/engine/outside.js';
 import { formRefusal, formState } from '../shared/engine/forms.js';
 import { blankFormDoc, labelsDoc } from '../server/labels.js';
@@ -67,6 +67,21 @@ describe('the rules', () => {
     expect(testsForAnalysis(s, 1, 'release', 3)).toMatchObject({ tests: [{ key: 'ph' }] });
     expect(testsForAnalysis(s, 1, 'release', 3, 1)).toEqual({ problem: 'This method does no identity test of the sample: start it without a container.' });
     expect(testsForAnalysis(s, 2, 'release', null, 1)).toEqual({ problem: 'This sample is not identified container by container: start the analysis without a container.' });
+  });
+
+  it('LIMS-08 the Start dialog asks for the container when the method does an identity test: needed when it does only identity tests, a choice when it does others too', () => {
+    const s = specOf('Raw material');
+    // IR (method 2) does only the identity test: the container must be picked before signing (testsForAnalysis refuses none).
+    expect(containerChoice(s, 2, 'release', 3)).toBe('needed');
+    expect('problem' in testsForAnalysis(s, 2, 'release', 3)).toBe(true);
+    // pH (method 1) does no identity test: no container.
+    expect(containerChoice(s, 1, 'release', 3)).toBeNull();
+    // A sample not identified container by container (a retest, a product): no container.
+    expect(containerChoice(s, 2, 'release', null)).toBeNull();
+    // One method doing the identity and another test: without a container it does the other test.
+    const both = specSchema.parse({ ...s, tests: s.tests.map((t) => (t.key === 'ph' ? { ...t, method: { masterId: 2, code: 'IR', name: 'IR' } } : t)) });
+    expect(containerChoice(both, 2, 'release', 3)).toBe('optional');
+    expect(testsForAnalysis(both, 2, 'release', 3)).toMatchObject({ tests: [{ key: 'ph' }] });
   });
 
   it('LIMS-08 approval waits for a reviewed identity result of every container; never a reduced number', () => {

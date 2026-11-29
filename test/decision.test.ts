@@ -142,8 +142,8 @@ describe('QC decision on the server', () => {
     expect((await detail(sid)).decision).toBe('approved');
     coaOf = sid;
     // Published for MMS and TrueBatch: the CoA and its results as decided (reviewed only).
-    const [coa] = await t.owner.unsafe(`select coa_number, decision, item_code, decided_by, spec_number from ${t.schema}_report.coa_v1 where coa_number = '${coaNo}'`);
-    expect(coa).toMatchObject({ coa_number: coaNo, decision: 'APPROVED', item_code: 'RM-030', decided_by: 'QCUSER', spec_number: 'SPEC-RM-030' });
+    const [coa] = await t.owner.unsafe(`select coa_number, decision, item_code, decided_by, spec_number, spec_type from ${t.schema}_report.coa_v1 where coa_number = '${coaNo}'`);
+    expect(coa).toMatchObject({ coa_number: coaNo, decision: 'APPROVED', item_code: 'RM-030', decided_by: 'QCUSER', spec_number: 'SPEC-RM-030', spec_type: 'Active substance' });
     const rows = await t.owner.unsafe(`select test_key, value::text, passed, limit_text, analysis_number from ${t.schema}_report.result_v1 where coa_number = '${coaNo}'`);
     const [rep] = await t.owner.unsafe(`select reported from ${t.schema}_report.result_v1 where coa_number = '${coaNo}'`);
     expect(rep).toEqual({ reported: '6.2' });

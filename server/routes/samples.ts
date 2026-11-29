@@ -7,7 +7,7 @@ import { usableItem, type MasterMaterial, type MasterProduct } from '../master.j
 import { LOT_USABLE, LOT_WAITING, batchWaiting, type BatchRead, type LotRead } from '../links.js';
 import { EDITION_NAME, type Edition } from '../../shared/engine/links.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
-import { SAMPLING_DETAILS, identityContainers, limitFor, sampledProblem, samplingPlan, limitText, limitWords, outOfTrend, purposeLimits, sampleOnly, testApplies, type SpecDoc, type SpecTest } from '../../shared/master/spec.js';
+import { SAMPLING_DETAILS, identityContainers, inProcessSpecRefusal, limitFor, sampledProblem, samplingPlan, limitText, limitWords, outOfTrend, purposeLimits, sampleOnly, testApplies, type SpecDoc, type SpecTest } from '../../shared/master/spec.js';
 import { OOT_ANSWERS, approvalProblems, ootRefusal, rejectionRefusal, sampleDecision, type TestState } from '../../shared/engine/sample.js';
 import { oosOfSample } from './oos.js';
 import { reducedState } from '../reduced.js';
@@ -75,14 +75,15 @@ class SampleError extends Error {
   constructor(public status: number, public code: string, public problems: string[] = []) { super(code); }
 }
 
-/** The effective specifications of a material (by its master-data id) or a product (by its code) (LIMS-01). */
+/** The effective specifications of a material (by its master-data id) or a product (by its code) (LIMS-01); an
+ *  in-process one last, so a registered sample's default (the first) is never it (inProcessSpecRefusal). */
 export async function effectiveSpecs(q: Sql | Tx, of: Of, key: string) {
   return q<{ id: number; masterId: number; versionNo: number; header: SpecDoc['header'] }[]>`
     select id::int, master_id::int as "masterId", version_no as "versionNo", doc->'header' as header,
       jsonb_path_exists(doc, '$.tests[*] ? (@.identity == true)') as identity from master_versions
     where kind = 'spec' and state = 'effective' and doc->'header'->>'of' = ${of}
       and (case when ${of} = 'material' then doc->'header'->>'itemId' else doc->'header'->>'code' end) = ${key}
-    order by doc->'header'->>'number', master_id`;
+    order by doc->'header'->>'type' = 'In-process', doc->'header'->>'number', master_id`;
 }
 const specKey = (item: { of: Of; itemId: string; code: string }) => (item.of === 'material' ? item.itemId : item.code);
 
@@ -329,6 +330,11 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
         const specs = await effectiveSpecs(tx, of, specKey(item));
         if (!specs.length) throw new SampleError(409, 'no_spec', [`No effective specification for ${item.code}: a sample is tested against the effective version only.`]);
         if (!specs.some((x) => x.id === b.specVersionId)) throw new SampleError(409, 'not_effective', [`That specification version is not the effective one for ${item.code}: pick ${specs.map((x) => `${x.header.number} version ${x.versionNo}`).join(' or ')}.`]);
+        // An in-process specification is for in-process samples only (picked from a TrueBatch lab request).
+        const chosen = specs.find((x) => x.id === b.specVersionId)!;
+        const inProcess = inProcessSpecRefusal({ number: chosen.header.number, type: chosen.header.type }, b.purpose,
+          specs.filter((x) => !inProcessSpecRefusal({ number: x.header.number, type: x.header.type }, b.purpose, [])).map((x) => ({ number: x.header.number, versionNo: x.versionNo })));
+        if (inProcess) throw new SampleError(409, 'in_process_spec', [inProcess]);
         // 3. one release sample per lot or batch
         const twice = b.purpose === 'release' ? await releaseSample(tx, of, lotNo) : null;
         if (twice) throw new SampleError(409, 'already_sampled', [`${what === 'lot' ? 'Lot' : 'Batch'} ${lotNo} already has its release sample ${twice}.`]);
