@@ -412,6 +412,12 @@ describe('L8 Mass loss / residue', () => {
     expect(r.shown).toContain('constant mass');
   });
 
+  it('L8 constant mass from 0.01 mg weighings (5 decimals in g): worked out from the readings as typed, not their cut display text', () => {
+    const r = ok(l8MassLoss({ mode: 'loss on drying', tare: '25.10000 g', before: '27.10000 g', after: ['27.07815 g', '27.07812 g', '27.07809 g'], constantMass: { maxChange: '0.5 mg' } }));
+    expect(r.constantMass?.pass).toBe(true);
+    expect(r.value.toFixed(5)).toBe('1.09550');
+  });
+
   it('L8 not at constant mass (1.4 mg > 0.5 mg): refused, heat again', () => {
     expect(refused(l8MassLoss({ ...lod, after: ['26.1195 g', '26.1181 g'], constantMass: { maxChange: '0.5 mg' } }))).toMatch(/Not yet at constant mass.*Heat again/);
   });

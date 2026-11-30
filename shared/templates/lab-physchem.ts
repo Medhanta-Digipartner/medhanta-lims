@@ -671,7 +671,8 @@ export function l8MassLoss(i: L8Input): Outcome<{ readonly sampleMass: Dec; read
     const unit = fractionUnit(i.unit);
     const before = parse(i.before, 'The mass before');
     needKind(before, ['mass'], 'The mass before');
-    const afters = (Array.isArray(i.after) ? i.after : [i.after as Q]).map((q, n) => parse(q, `Weighing after ${n + 1}`));
+    const typed = Array.isArray(i.after) ? (i.after as readonly Q[]) : [i.after as Q];
+    const afters = typed.map((q, n) => parse(q, `Weighing after ${n + 1}`));
     if (afters.length === 0) refuse('Give the mass after drying or ignition');
     for (const a of afters) needKind(a, ['mass'], 'The mass after');
     const after = afters[afters.length - 1]!;
@@ -703,8 +704,9 @@ export function l8MassLoss(i: L8Input): Outcome<{ readonly sampleMass: Dec; read
     let cmLine = '';
     if (given(i.constantMass)) {
       if (afters.length < 2) refuse('Constant mass needs at least two successive weighings after drying or ignition');
-      const prev = afters[afters.length - 2]!;
-      const r = noFurtherChange(prev.text, after.text, i.constantMass);
+      // Loop round 1 (30 Nov 2026): the weighings as typed, never their display text (a 0.01 mg reading is shown cut,
+      // "27.078…", and that text is not a number).
+      const r = noFurtherChange(typed[typed.length - 2]!, typed[typed.length - 1]!, i.constantMass);
       if (!r.ok) refuse(r.message);
       cm = r.check;
       if (cm && !cm.pass) {
