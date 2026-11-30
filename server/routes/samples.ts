@@ -141,8 +141,10 @@ const registerBody = z.object({
   // The lot (MMS) or batch (TrueBatch) number.
   lotNumber: text(60).optional(),
   batchNumber: text(60).optional(),
-  // Typed by hand while the link is absent or down: the item is then picked from master data.
+  // Typed by hand while the link is absent or down: the item is then picked from master data. An MMS lot is of a
+  // material; a TrueBatch batch of a product, or of a material for a TrueBatch API batch (its API: batchItemOf).
   byHand: z.boolean().default(false),
+  itemOf: z.enum(['material', 'product']).optional(),
   itemId: z.string().min(1).max(100).optional(),
   specVersionId: z.number().int().positive(),
   quantity: text(60).regex(/^\d+(\.\d+)?\s*\S.*$/, 'give the quantity with its unit, e.g. 120 g'),
@@ -293,6 +295,8 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
       let source: Source;
       if (b.byHand) {
         if (read.state === 'ok') throw new SampleError(409, 'link_ok', [`${name} answers: register the ${what} from the list of those waiting to be sampled.`]);
+        if (b.source === 'mms' && b.itemOf === 'product') throw new SampleError(400, 'invalid', ['An MMS lot is of a material: pick the material.']);
+        if (b.source === 'truebatch' && b.itemOf) of = b.itemOf;
         if (!b.itemId) throw new SampleError(400, 'invalid', [`Pick the ${of} from master data.`]);
         const m = of === 'material' ? usableItem(await app.master.materials(), b.itemId, 'material') : usableItem(await app.master.products(), b.itemId, 'product');
         item = { of, itemId: m.itemId, code: m.code, name: m.name };

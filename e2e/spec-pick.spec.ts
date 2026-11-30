@@ -47,7 +47,9 @@ test('LIMS-05 a release sample is registered on the release specification, never
   await smp.page.getByRole('region', { name: 'Waiting to be sampled' }).getByRole('button', { name: 'Register by hand' }).click();
   const dialog = smp.page.getByRole('dialog', { name: 'Register a sample' });
   await dialog.getByLabel('Batch number').fill('DEM-SPK-01');
-  await dialog.getByLabel('Product').fill('LQ-SPK005');
+  // A TrueBatch batch typed by hand is a product, or the API (a material) of a TrueBatch API batch: both are offered.
+  await expect(dialog.getByRole('button', { name: /material \(API batch\)/ }).first()).toBeVisible();
+  await dialog.getByLabel('Product or API').fill('LQ-SPK005');
   await dialog.getByRole('button', { name: /LQ-SPK005/ }).click();
   // Release (the default purpose): the release specification only.
   const spec = dialog.getByLabel('Specification');

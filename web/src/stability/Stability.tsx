@@ -208,7 +208,7 @@ function NewStudy({ onDone, onCancel }: { onDone: (id: number) => void; onCancel
           <label>{batches.from === 'truebatch' ? 'Batch' : 'Lot'} (typed by hand: {batches.from === 'truebatch' ? 'TrueBatch' : 'MMS'} {batches.link === 'down' ? 'does not answer' : 'is not linked'}; a second person checks the study)
             <input aria-label="Batch number" value={batch} onChange={(e) => setBatch(e.target.value)} /></label>
         ) : (
-          <label>{batches.from === 'truebatch' ? 'Batch (from TrueBatch)' : 'Lot (from MMS)'}
+          <label>{p.doc.header.of === 'material' && batches.api ? 'Lot (from MMS) or batch (from TrueBatch API)' : batches.from === 'truebatch' ? 'Batch (from TrueBatch)' : 'Lot (from MMS)'}
             <select aria-label="Batch" value={batch} onChange={(e) => setBatch(e.target.value)}>
               <option value="">(choose)</option>
               {batches.batches.map((b) => <option key={b.number} value={b.number}>{b.shown}</option>)}

@@ -6,7 +6,7 @@ import { parseId, requirePermission } from '../auth.js';
 import { usableItem } from '../master.js';
 import type { BatchRead, LotRead } from '../links.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
-import { batchShown, lotShown, newSample, type SampleItem } from './samples.js';
+import { batchItemOf, batchShown, lotShown, newSample, type SampleItem } from './samples.js';
 import { plantToday } from './inventory.js';
 import { sampleTestResults } from './analyses.js';
 import { conditionLabel, type ProtocolDoc } from '../../shared/master/protocol.js';
@@ -88,6 +88,11 @@ async function chamberStatus(app: FastifyInstance, itemId: string) {
   return { link: 'ok' as const, fit: s.fitForUse, why: s.fitForUse ? null : clauses(s.blockers.length ? s.blockers : [`${s.state.replaceAll('_', ' ')} in LEAD`]) };
 }
 
+// A material's study may also be of a TrueBatch API batch: its API is that material (samples.ts batchItemOf). Its lots
+// are read from MMS and its batches from TrueBatch API; a lot is typed by hand while MMS does not answer, unless the
+// number is a TrueBatch API batch (then it is picked).
+const isApiBatch = (t: BatchRead | null | undefined) => !!t && batchItemOf(t.edition) === 'material';
+
 const text = (max = 200) => z.string().trim().min(1).max(max);
 const quantity = z.string().trim().regex(/^\d+(\.\d{1,3})?$/, 'a number');
 const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'a date and time');
@@ -133,8 +138,10 @@ export function stabilityRoutes(app: FastifyInstance, sql: Sql) {
       const r = await app.links.truebatch.ofProduct(h.code);
       return { from: 'truebatch', link: r.state, batches: r.state === 'ok' ? r.value.map((b) => ({ number: b.batchNumber, shown: batchShown(b) })) : [] };
     }
-    const r = await app.links.mms.usable(h.itemId, '1900-01-01');
-    return { from: 'mms', link: r.state, batches: r.state === 'ok' ? r.value.map((l) => ({ number: l.lotNumber, shown: lotShown(l) })) : [] };
+    const [r, api] = await Promise.all([app.links.mms.usable(h.itemId, '1900-01-01'), app.links.truebatch.ofProduct(h.code)]);
+    const apiBatches = api.state === 'ok' ? api.value.filter(isApiBatch) : [];
+    return { from: r.state !== 'ok' && apiBatches.length ? 'truebatch' : 'mms', link: apiBatches.length ? 'ok' : r.state, api: apiBatches.length > 0,
+      batches: [...(r.state === 'ok' ? r.value.map((l) => ({ number: l.lotNumber, shown: lotShown(l) })) : []), ...apiBatches.map((b) => ({ number: b.batchNumber, shown: batchShown(b) }))] };
   });
 
   // The chambers (master-data equipment named a chamber) and whether each may hold samples now (the Logbook decides).
@@ -161,21 +168,29 @@ export function stabilityRoutes(app: FastifyInstance, sql: Sql) {
       const from = h.of === 'product' ? 'truebatch' : 'mms';
       const name = PROVIDER_NAME[from];
       const read = from === 'truebatch' ? await app.links.truebatch.batch(b.batchNumber) : await app.links.mms.lot(b.batchNumber);
+      const tb = from === 'mms' ? await app.links.truebatch.batch(b.batchNumber) : null;
+      const t = tb?.state === 'ok' && isApiBatch(tb.value) ? tb.value : null;
       let source: Source;
       if (b.byHand) {
         if (read.state === 'ok') throw new StabilityError(409, 'link_ok', [`${name} answers: pick the ${from === 'mms' ? 'lot' : 'batch'} from its list.`]);
+        if (t) throw new StabilityError(409, 'link_ok', [`Batch ${b.batchNumber} is in TrueBatch API: pick it from the list.`]);
         source = { from: 'hand', link: from, state: read.state };
       } else {
-        if (read.state !== 'ok') throw new StabilityError(409, 'link_off', [`${name} ${read.state === 'down' ? 'does not answer' : 'is not linked'} now: type the ${from === 'mms' ? 'lot' : 'batch'} by hand; a second person checks the study.`]);
-        if (from === 'truebatch') {
-          const t = read.value as BatchRead | null;
+        if (read.state !== 'ok' && !t) throw new StabilityError(409, 'link_off', [`${from === 'mms' && tb?.state === 'ok' ? `${b.batchNumber} is not a TrueBatch API batch, and ` : ''}${name} ${read.state === 'down' ? 'does not answer' : 'is not linked'} now: type the ${from === 'mms' ? 'lot' : 'batch'} by hand; a second person checks the study.`]);
+        if (t && !(read.state === 'ok' && read.value)) {
+          // Not an MMS lot: a TrueBatch API batch of this material (its API).
+          if (t.productCode !== h.code) throw new StabilityError(409, 'other_material', [`Batch ${b.batchNumber} is of ${t.productCode ?? '—'}, not of ${h.code}.`]);
+          if (!t.completedAt || t.status === 'REJECTED') throw new StabilityError(409, 'not_made', [`Batch ${b.batchNumber} is ${t.status.replaceAll('_', ' ').toLowerCase()} in TrueBatch: only a completed batch goes on study.`]);
+          source = { from: 'truebatch', asOf: t.dataAsOf, shown: batchShown(t) };
+        } else if (from === 'truebatch') {
+          const t = read.state === 'ok' ? read.value as BatchRead | null : null;
           if (!t) throw new StabilityError(409, 'not_found', [`Batch ${b.batchNumber} is not in TrueBatch.`]);
           if (t.productCode !== h.code) throw new StabilityError(409, 'other_product', [`Batch ${b.batchNumber} is of ${t.productCode ?? '—'}, not of ${h.code}.`]);
           if (!t.completedAt || t.status === 'REJECTED') throw new StabilityError(409, 'not_made', [`Batch ${b.batchNumber} is ${t.status.replaceAll('_', ' ').toLowerCase()} in TrueBatch: only a completed batch goes on study.`]);
           source = { from: 'truebatch', asOf: t.dataAsOf, shown: batchShown(t) };
         } else {
-          const l = read.value as LotRead | null;
-          if (!l) throw new StabilityError(409, 'not_found', [`Lot ${b.batchNumber} is not in MMS.`]);
+          const l = read.state === 'ok' ? read.value as LotRead | null : null;
+          if (!l) throw new StabilityError(409, 'not_found', [`Lot ${b.batchNumber} is not in MMS${tb?.state === 'ok' ? ' nor a TrueBatch API batch' : ''}.`]);
           if (l.materialMasterId !== h.itemId) throw new StabilityError(409, 'other_material', [`Lot ${b.batchNumber} is of ${l.materialCode ?? '—'}, not of ${h.code}.`]);
           source = { from: 'mms', asOf: l.dataAsOf, shown: lotShown(l) };
         }

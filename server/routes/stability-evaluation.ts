@@ -8,7 +8,7 @@ import { render, sendPdf } from '../pdf.js';
 import { ctdCsv, ctdDoc, ctdTables } from '../ctd.js';
 import { sampleTestResults } from './analyses.js';
 import { oosOfSample } from './oos.js';
-import type { SampleItem, SampleRow } from './samples.js';
+import { batchItemOf, type SampleItem, type SampleRow } from './samples.js';
 import { conditionLabel, type ProtocolDoc } from '../../shared/master/protocol.js';
 import type { SpecDoc } from '../../shared/master/spec.js';
 import {
@@ -175,8 +175,12 @@ export function stabilityEvaluationRoutes(app: FastifyInstance, sql: Sql) {
         const r = await app.links.truebatch.batch(lot);
         out.set(lot, r.state === 'ok' ? !!r.value?.released : null);
       } else {
+        // A material's lot from MMS, or a TrueBatch API batch of it (stability.ts): released in TrueBatch API.
         const r = await app.links.mms.lot(lot);
-        out.set(lot, r.state === 'ok' ? /released|approved/i.test(r.value?.status ?? '') : null);
+        if (r.state === 'ok' && r.value) { out.set(lot, /released|approved/i.test(r.value.status)); continue; }
+        const t = await app.links.truebatch.batch(lot);
+        if (t.state === 'ok' && batchItemOf(t.value?.edition) === 'material' && t.value) out.set(lot, !!t.value.released);
+        else out.set(lot, r.state === 'ok' ? false : null);
       }
     }
     return out;

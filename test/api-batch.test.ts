@@ -32,12 +32,16 @@ beforeAll(async () => {
       insert into ${S.api}.lab_request_v1 values ('TA260006/dry', 'TA260006', 'API-PCMR', 'Recrystallisation', 'dry', 'Dry', '[{"name":"lod","code":"dry.lod","label":"LOD","unit":"%","individual":null}]', now() - interval '1 hour', 'open');
       insert into ${S.tb}.batch_fact_v1 (batch_number, product_code, product_name, record_kind, status, completed_at, released, good_quantity, good_unit) values
         ('B26001', 'FG-001', 'Examplol 500 mg tablets', 'PROCESSING', 'COMPLETED', now(), false, 98000, 'tablets');
+      create table ${S.tb}.equipment_status_v1 (master_id text, code text, kind text, state text, fit_for_use boolean, blockers text[], warnings text[],
+        in_use_batch text, cleaned_at timestamptz, cleaned_by text, checked_at timestamptz default now(), read_at timestamptz default now(), data_as_of timestamptz default now());
+      insert into ${S.tb}.equipment_status_v1 (master_id, code, kind, state, fit_for_use, blockers, warnings) values ('eq-ch1', 'CH-01', 'equipment', 'in service', true, '{}', '{}');
       grant usage on schema ${S.api}, ${S.tb} to lims_app; grant select on all tables in schema ${S.api}, ${S.tb} to lims_app;`);
     provider = connect(TEST_DATABASE_URL, { role: 'lims_app', link: true });
-    return links({ truebatch: provider, truebatch_api: provider }, { truebatch: S.tb, truebatch_api: S.api });
+    return links({ truebatch: provider, truebatch_api: provider, logbook: provider }, { truebatch: S.tb, truebatch_api: S.api, logbook: S.tb });
   });
   t.master.materials_.push({ ...item(API, 'API-PCMR', 'Paracetamol, recrystallised'), category: 'API', unit: 'kg' });
   t.master.products_.push({ ...item('prd-1', 'FG-001', 'Examplol 500 mg tablets'), strength: '500 mg', dosageForm: 'tablet' });
+  t.master.equipment_.push({ ...item('eq-ch1', 'CH-01', 'Stability chamber 25/60'), kind: 'equipment', type: 'stability chamber', room: 'STB-01' });
   for (const [name, perms] of Object.entries({ author: ['lims.master.author'], sampler: ['lims.sample.register'], analyst: ['lims.analysis.perform', 'lims.view'] } as const)) {
     await seedUser(t.owner, name, [...perms]);
     cookies[name] = (await login(t.app, name)).cookie;
@@ -54,6 +58,15 @@ beforeAll(async () => {
     specs[k] = (r.json() as { id: number }).id;
     for (const s of ['in_review', 'approved', 'effective']) await t.owner`update master_versions set state = ${s} where id = ${specs[k]!}`;
   }
+  // A stability protocol of the API (a material): 10 g at 25/60 at 0 months, on the API's specification.
+  const p = await as('author', 'POST', '/api/masters', { kind: 'protocol', doc: {
+    header: { of: 'material', itemId: API, code: 'API-PCMR', name: 'Paracetamol, recrystallised', number: 'STP-API-PCMR', purpose: 'ongoing',
+      containerClosure: 'Double LDPE bag in HDPE drum', sameAsMarketed: true, shelfLifeMonths: 12 },
+    spec: { versionId: specs.api!, number: 'SPEC-API-PCMR', versionNo: 1 }, quantity: { amount: '10', unit: 'g' }, pullWindowDays: 7,
+    conditions: [{ key: 'lt', code: '25/60', role: 'long-term', months: [0] }], design: { type: 'full', factors: [], matrix: [] } } });
+  expect(p.statusCode, p.body).toBe(200);
+  specs.protocol = (p.json() as { id: number }).id;
+  for (const s of ['in_review', 'approved', 'effective']) await t.owner`update master_versions set state = ${s} where id = ${specs.protocol}`;
 });
 afterAll(async () => {
   await provider?.end();
@@ -107,5 +120,76 @@ describe('a TrueBatch API batch is sampled as a material', () => {
     expect(r.statusCode, r.body).toBe(200);
     const [s] = await t.owner<{ item: { of: string; itemId: string }; purpose: string; spec_version_id: number }[]>`select item, purpose, spec_version_id::int from samples where id = ${(r.json() as { id: number }).id}`;
     expect(s).toMatchObject({ purpose: 'in_process', spec_version_id: specs.apiIpc, item: { of: 'material', itemId: API } });
+  });
+
+  it('a TrueBatch API batch is put on stability under the API\'s (material) protocol; its pulls are material samples', async () => {
+    const b = (await as('sampler', 'GET', `/api/stability/batches?protocol=${specs.protocol}`)).json() as { link: string; batches: { number: string; shown: string }[] };
+    // MMS is not linked here; TrueBatch API answers with the API's batches (not another API's, not a tablets batch).
+    expect(b.link).toBe('ok');
+    expect(b.batches.map((x) => x.number)).toEqual(['TA260006']);
+    expect(b.batches[0]!.shown).toMatch(/^TrueBatch API batch TA260006/);
+    const start = (batchNumber: string, over: object = {}) => as('sampler', 'POST', '/api/stability/studies', { protocolVersionId: specs.protocol, batchNumber,
+      placements: [{ condition: 'lt', chamberItemId: 'eq-ch1', quantity: '10' }], ...over });
+    expect((await start('TA260009')).json().message).toMatch(/is of API-NONE, not of API-PCMR/);
+    expect((await start('B26001')).json().message).toMatch(/^B26001 is not a TrueBatch API batch, and MMS is not linked now: type the lot by hand/);
+    expect((await start('TA260006', { byHand: true })).json().message).toBe('Batch TA260006 is in TrueBatch API: pick it from the list.');
+    const ok = await start('TA260006');
+    expect(ok.statusCode, ok.body).toBe(200);
+    const id = (ok.json() as { id: number }).id;
+    const [st] = await t.owner<{ item: { of: string; itemId: string }; source: { from: string; shown: string }; lot_no: string }[]>`select item, source, lot_no from stability_studies where id = ${id}`;
+    expect(st).toMatchObject({ lot_no: 'TA260006', item: { of: 'material', itemId: API }, source: { from: 'truebatch', shown: expect.stringMatching(/^TrueBatch API batch TA260006/) } });
+    const pull = await as('sampler', 'POST', `/api/stability/studies/${id}/pull`, { condition: 'lt', month: 0 });
+    expect(pull.statusCode, pull.body).toBe(200);
+    const [s] = await t.owner<{ item: { of: string; itemId: string }; purpose: string; lot_no: string; spec_version_id: number }[]>`
+      select item, purpose, lot_no, spec_version_id::int from samples where id = ${(pull.json() as { sampleId: number }).sampleId}`;
+    expect(s).toMatchObject({ purpose: 'stability', lot_no: 'TA260006', spec_version_id: specs.api, item: { of: 'material', itemId: API } });
+  });
+});
+
+// Typed by hand while TrueBatch is not linked (or does not answer): a TrueBatch API batch is picked as its API, a material
+// of master data, so its sample is a material sample as when it is read from TrueBatch API.
+describe('a TrueBatch API batch registered by hand', () => {
+  let h: TestApp;
+  const hc: Record<string, string> = {};
+  const hs: Record<string, number> = {};
+  const by = (who: string, method: 'GET' | 'POST', url: string, body?: object) => call(h.app, hc[who]!, method, url, body);
+  beforeAll(async () => {
+    h = await freshApp();
+    h.master.materials_.push({ ...item(API, 'API-PCMR', 'Paracetamol, recrystallised'), category: 'API', unit: 'kg' });
+    h.master.products_.push({ ...item('prd-1', 'FG-001', 'Examplol 500 mg tablets'), strength: '500 mg', dosageForm: 'tablet' });
+    for (const [name, perms] of Object.entries({ author: ['lims.master.author'], sampler: ['lims.sample.register'] } as const)) {
+      await seedUser(h.owner, name, [...perms]);
+      hc[name] = (await login(h.app, name)).cookie;
+    }
+    for (const [k, doc] of [
+      ['api', { header: { of: 'material', itemId: API, code: '', name: '', type: 'Active substance', number: 'SPEC-API-PCMR', pharmacopoeia: 'In-house' }, tests: [{ key: 'assay', name: 'Assay',
+        method: { masterId: 1, code: 'QC-M-001', name: 'Assay by HPLC' }, result: 'run/result/result', limitType: 'range', limit: { low: '98.0', high: '102.0', unit: '%' }, values: {}, use: 'release and stability' }] }],
+      ['fg', { header: { of: 'product', itemId: 'prd-1', code: '', name: '', type: 'Finished product', number: 'SPEC-FG-001', pharmacopoeia: 'In-house' }, tests: [{ key: 'assay', name: 'Assay',
+        method: { masterId: 1, code: 'QC-M-001', name: 'Assay by HPLC' }, result: 'run/result/result', limitType: 'range', limit: { low: '95.0', high: '105.0', unit: '%' }, values: {}, use: 'release and stability' }] }]] as const) {
+      const r = await by('author', 'POST', '/api/masters', { kind: 'spec', doc });
+      expect(r.statusCode, r.body).toBe(200);
+      hs[k] = (r.json() as { id: number }).id;
+      for (const s of ['in_review', 'approved', 'effective']) await h.owner`update master_versions set state = ${s} where id = ${hs[k]!}`;
+    }
+  });
+  afterAll(async () => { await h?.close(); });
+  const hand = (over: object) => by('sampler', 'POST', '/api/samples', { source: 'truebatch', batchNumber: 'TA260011', byHand: true, quantity: '55 g', purpose: 'release', ...over });
+
+  it('is a material sample of the API, against the material\'s specification', async () => {
+    const r = await hand({ itemOf: 'material', itemId: API, specVersionId: hs.api });
+    expect(r.statusCode, r.body).toBe(200);
+    const [s] = await h.owner<{ item: { of: string; itemId: string; code: string }; lot_no: string; source: { from: string; link: string } }[]>`
+      select item, lot_no, source from samples where id = ${(r.json() as { id: number }).id}`;
+    expect(s).toMatchObject({ lot_no: 'TA260011', item: { of: 'material', itemId: API, code: 'API-PCMR' }, source: { from: 'hand', link: 'truebatch' } });
+  });
+
+  it('a product batch typed by hand stays a product sample; an MMS lot is never a product', async () => {
+    const r = await hand({ batchNumber: 'B26011', itemId: 'prd-1', specVersionId: hs.fg });
+    expect(r.statusCode, r.body).toBe(200);
+    const [s] = await h.owner<{ item: { of: string } }[]>`select item from samples where id = ${(r.json() as { id: number }).id}`;
+    expect(s!.item.of).toBe('product');
+    // The API's item id is not a product's.
+    expect((await hand({ batchNumber: 'B26012', itemId: API, specVersionId: hs.api })).statusCode).toBe(409);
+    expect((await by('sampler', 'POST', '/api/samples', { source: 'mms', lotNumber: 'RM-1', byHand: true, itemOf: 'product', itemId: 'prd-1', specVersionId: hs.fg, quantity: '1 g' })).statusCode).toBe(400);
   });
 });

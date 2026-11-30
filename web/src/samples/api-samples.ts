@@ -65,7 +65,7 @@ export interface OutsideFacts { id: number; certificate?: boolean; lab: string; 
 export interface TestResult { analysisId: number; analysisNo: string; status: string; result: { shown: string; value: string; unit: string; reported?: string; pass?: boolean } | null;
   container?: number | null; outside?: OutsideFacts }
 export interface RegisterInput {
-  source: From; lotNumber?: string; batchNumber?: string; byHand?: boolean; itemId?: string; specVersionId: number;
+  source: From; lotNumber?: string; batchNumber?: string; byHand?: boolean; itemOf?: 'material' | 'product'; itemId?: string; specVersionId: number;
   quantity: string; containers?: number; received?: number; sampled?: number[]; purpose: SamplePurpose;
 }
 

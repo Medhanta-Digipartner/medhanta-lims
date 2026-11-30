@@ -1,5 +1,6 @@
 // Register a sample (LIMS-05): the lot's or batch's facts as pulled (read-only) and the specification found for it; or,
-// while the link is absent or down, the number typed and the item picked from master data (a second person checks it).
+// while the link is absent or down, the number typed and the item picked from master data (a second person checks it):
+// an MMS lot is of a material; a TrueBatch batch of a product, or of a material for a TrueBatch API batch (its API).
 // Then the quantity, the containers sampled and the purpose.
 import { useEffect, useState, type FormEvent } from 'react';
 import { plainError } from '../api-floor.js';
@@ -23,7 +24,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
   const what = source === 'mms' ? 'lot' : 'batch';
   const [lotNo, setLotNo] = useState(hand ? '' : (from as SampleRequest).lotNo);
   const [md, setMd] = useState<MasterData | null>(null);
-  const [item, setItem] = useState<{ id: string; code: string; name: string } | null>(null);
+  const [item, setItem] = useState<{ of: 'material' | 'product'; id: string; code: string; name: string } | null>(null);
   const [specs, setSpecs] = useState<SpecChoice[] | null>(hand ? null : (from as SampleRequest).specs);
   const [specId, setSpecId] = useState<number | null>(hand ? null : firstFor((from as SampleRequest).specs, initial));
   const [quantity, setQuantity] = useState('');
@@ -40,7 +41,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
   useEffect(() => {
     if (!hand || !item) return;
     setSpecs(null);
-    specsFor(source === 'mms' ? 'material' : 'product', item.id).then((s) => { setSpecs(s); setSpecId(firstFor(s, purpose)); }, (e) => setError(plainError(e)));
+    specsFor(item.of, item.id).then((s) => { setSpecs(s); setSpecId(firstFor(s, purpose)); }, (e) => setError(plainError(e)));
   }, [hand, item, source]);
 
   // An in-process specification is for in-process samples only (picked from a TrueBatch lab request): not offered
@@ -56,7 +57,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
     e.preventDefault();
     setSampledErr('');
     if (!lotNo.trim()) return setError(`Give the ${what} number.`);
-    if (hand && !item) return setError(`Pick the ${source === 'mms' ? 'material' : 'product'}.`);
+    if (hand && !item) return setError(`Pick the ${source === 'mms' ? 'material' : 'product, or the API (a material) of a TrueBatch API batch'}.`);
     if (!spec) return setError(specs?.length ? noneFor(specs, purpose) : 'There is no effective specification to test it against.');
     if (!/^\d+(\.\d+)?\s*\S/.test(quantity.trim())) return setError('Give the quantity with its unit, e.g. 120 g.');
     const n = containers.trim() ? Number(containers) : undefined;
@@ -66,12 +67,19 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
     setBusy(true);
     try {
       const r = await registerSample({ source, ...(source === 'mms' ? { lotNumber: lotNo.trim() } : { batchNumber: lotNo.trim() }),
-        ...(hand ? { byHand: true, itemId: item!.id } : {}), specVersionId: spec.id, quantity: quantity.trim(), ...(planned ? { received: N, sampled: numbers } : n ? { containers: n } : {}), purpose });
+        ...(hand ? { byHand: true, itemOf: item!.of, itemId: item!.id } : {}), specVersionId: spec.id, quantity: quantity.trim(), ...(planned ? { received: N, sampled: numbers } : n ? { containers: n } : {}), purpose });
       onDone(r.id);
     } catch (err) { setError(plainError(err)); setBusy(false); }
   };
 
-  const items = !md ? [] : (source === 'mms' ? md.materials : md.products).filter((i) => i.active).map((i) => ({ id: i.itemId, code: i.code, name: i.name }));
+  // A TrueBatch batch typed by hand: a product, or a material (the API of a TrueBatch API batch); an MMS lot: a material.
+  const pick = (of: 'material' | 'product', list: MasterData['materials'] | MasterData['products'], note?: string) =>
+    list.filter((i) => i.active).map((i) => ({ id: `${of}:${i.itemId}`, code: i.code, name: i.name, ...(note ? { note } : {}) }));
+  const items = !md ? [] : source === 'mms' ? pick('material', md.materials) : [...pick('product', md.products, 'product'), ...pick('material', md.materials, 'material (API batch)')];
+  const picked = (i: { id: string; code: string; name: string }) => {
+    const [of, ...id] = i.id.split(':');
+    setItem({ of: of as 'material' | 'product', id: id.join(':'), code: i.code, name: i.name });
+  };
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="Register a sample">
       <form className="card dialog wide" onSubmit={submit}>
@@ -82,7 +90,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
           <label>{what === 'lot' ? 'Lot number' : 'Batch number'}<input aria-label={what === 'lot' ? 'Lot number' : 'Batch number'} value={lotNo} onChange={(e) => setLotNo(e.target.value)} /></label>
           {item ? (
             <p><b>{item.code}</b> {item.name} <button type="button" className="link dark" onClick={() => { setItem(null); setSpecs(null); setSpecId(null); }}>Change</button></p>
-          ) : md && <Picker label={source === 'mms' ? 'Material' : 'Product'} items={items} onPick={(i) => setItem(i)} />}
+          ) : md && <Picker label={source === 'mms' ? 'Material' : 'Product or API'} items={items} onPick={picked} />}
         </>) : (
           <dl className="details">
             <dt>{what === 'lot' ? 'Lot' : 'Batch'}</dt><dd><b>{lotNo}</b></dd>

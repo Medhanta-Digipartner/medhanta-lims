@@ -47,7 +47,7 @@ export const getProtocol = (id: number) => api<ProtocolVersion>('GET', `/api/mas
 export const saveProtocol = (id: number, doc: ProtocolDoc) => api<{ ok: true }>('PUT', `/api/master-versions/${id}`, { doc });
 export const createProtocol = (doc: ProtocolDoc) => api<{ id: number }>('POST', '/api/masters', { kind: 'protocol', doc });
 export const effectiveProtocols = () => api<{ id: number; versionNo: number; doc: ProtocolDoc }[]>('GET', '/api/stability/protocols');
-export const batchesFor = (protocol: number) => api<{ from: 'truebatch' | 'mms'; link: LinkState; batches: { number: string; shown: string }[] }>('GET', `/api/stability/batches?protocol=${protocol}`);
+export const batchesFor = (protocol: number) => api<{ from: 'truebatch' | 'mms'; link: LinkState; api?: boolean; batches: { number: string; shown: string }[] }>('GET', `/api/stability/batches?protocol=${protocol}`);
 export const listChambers = () => api<Chamber[]>('GET', '/api/stability/chambers');
 export const startStudy = (b: object) => api<{ id: number; studyNo: string }>('POST', '/api/stability/studies', b);
 export const listStudies = () => api<Studies>('GET', '/api/stability/studies');
