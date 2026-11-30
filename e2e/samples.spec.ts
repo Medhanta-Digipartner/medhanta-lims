@@ -44,6 +44,11 @@ test('LIMS-07 a sample of a waiting MMS lot is registered, received and stored o
   const dialog = page.getByRole('dialog', { name: 'Register a sample' });
   await expect(dialog).toContainText('RM-012 Demolol (active substance)');
   await expect(dialog.getByLabel('Specification')).toHaveValue(String(id));
+  // Round 1 (30 Nov): on a phone the specification choice stays inside the dialog.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [box, sel] = [await dialog.boundingBox(), await dialog.getByLabel('Specification').boundingBox()];
+  expect(sel!.x + sel!.width).toBeLessThanOrEqual(box!.x + box!.width);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await dialog.getByLabel('Quantity').fill('120 g');
   // LIMS-05: the plan: 1 + √9 = 4 of the 9 containers received; the sampler confirms which.
   await dialog.getByLabel('Containers received').fill('9');

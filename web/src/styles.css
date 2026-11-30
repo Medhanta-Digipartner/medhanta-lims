@@ -174,4 +174,25 @@ dl.details dd { margin: 0; }
 .brand b { font-size: 1.08rem; }
 .login-logo { display: block; width: 300px; max-width: 80%; height: auto; margin: 0 auto 14px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (max-width: 640px) { .bar nav { flex-wrap: nowrap; overflow-x: auto; } .bar nav .tab { white-space: nowrap; } }
+/* Phone width: one Menu button opens the tabs (as in LEAD); desktop keeps the tab row. */
+.menu-panel { display: contents; }
+.menu-btn { display: none; }
+@media (max-width: 640px) {
+  .bar { flex-wrap: nowrap; justify-content: space-between; padding: 8px 16px 11px; }
+  .brand { min-width: 0; }
+  .menu-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 10px;
+    background: #fff; color: var(--brand-grey); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+  .menu-btn[aria-expanded='true'] { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
+  .menu-icon, .menu-icon::before, .menu-icon::after { display: block; width: 18px; height: 2px; border-radius: 2px; background: currentColor; position: relative; }
+  .menu-icon::before, .menu-icon::after { content: ''; position: absolute; left: 0; }
+  .menu-icon::before { top: -6px; } .menu-icon::after { top: 6px; }
+  .menu-panel { display: none; }
+  .menu-panel.open { display: grid; gap: 10px; position: absolute; top: 100%; left: 0; right: 0; padding: 10px 16px 16px; background: #fff;
+    box-shadow: 0 10px 20px rgba(60, 40, 30, 0.12); border-top: 1px solid var(--line); max-height: calc(100vh - 70px); overflow-y: auto; }
+  .menu-panel nav { flex-direction: column; flex-wrap: nowrap; }
+  .menu-panel nav .tab { display: flex; align-items: center; justify-content: flex-start; text-align: left; width: 100%; min-height: 44px; }
+  .menu-panel .who { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; }
+}
+/* A dialog's fields never run past its edge: a long choice (a specification with its type) is cut inside the box. */
+.dialog label { grid-template-columns: minmax(0, 1fr); }
+.dialog select { max-width: 100%; }

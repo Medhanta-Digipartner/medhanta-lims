@@ -24,6 +24,8 @@ export function App() {
   const [page, setPage] = useState<Page>('home');
   // A tab clicked again (or from one of its sub-screens) opens the tab's own list: its screen starts afresh.
   const [visit, setVisit] = useState(0);
+  // Phone width: the tabs fold behind one Menu button, as in LEAD (desktop shows them as before).
+  const [menuOpen, setMenuOpen] = useState(false);
   // A demo installation says so on every screen, the sign-in screen too (GET /api/health needs no session).
   const [demo, setDemo] = useState(false);
   useEffect(() => { void api<{ demo?: boolean }>('GET', '/api/health', undefined, true).then((h) => setDemo(!!h.demo), () => {}); }, []);
@@ -75,8 +77,13 @@ export function App() {
   return (
     <>
       {banner}
-      <header className="bar">
+      <header className="bar" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
         <span className="brand"><img className="brand-mark" src="/brand/mark.svg" alt="" /><b>Medhanta QLIMS</b></span>
+        <button type="button" className="menu-btn" aria-expanded={menuOpen} aria-controls="top-menu" onClick={() => setMenuOpen(!menuOpen)}>
+          <span className="menu-icon" aria-hidden="true" />Menu
+        </button>
+        <div id="top-menu" className={menuOpen ? 'menu-panel open' : 'menu-panel'}
+          onClick={(e) => { if ((e.target as HTMLElement).closest('nav button')) setMenuOpen(false); }}>
         <nav>
           <button className={page === 'home' && !route.analysis && !release && !oos ? 'tab on' : 'tab'} onClick={() => { setVisit((v) => v + 1); setPage('home'); go('#/'); }}>My work</button>
           {can(me, 'analysis.review') && (
@@ -111,6 +118,7 @@ export function App() {
           {me.fullName}
           <button className="link" onClick={logout}>Log out</button>
         </span>
+        </div>
       </header>
       <main className="page" key={visit}>
         {oos ? (oos === 'list' ? <OosList me={me} /> : <OosScreen me={me} id={oos} />) : release ? (release === 'list' ? <ToReview me={me} /> : <ReleaseScreen me={me} id={release} />) : (<>

@@ -25,3 +25,14 @@ test('PL-01: a person without a Medhanta QLIMS permission is refused at sign-in'
   await page.goto('/login?login_hint=norole');
   await expect(page.getByRole('heading', { name: 'No access' })).toBeVisible();
 });
+
+test('PL-01: on a phone the tabs fold behind one Menu button; the page never runs sideways', async ({ page }) => {
+  await logIn(page, 'op1');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('header.bar nav')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.locator('header.bar nav').getByRole('button', { name: 'My work', exact: true }).click();
+  await expect(page.locator('header.bar nav')).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'My work' })).toBeVisible();
+});
