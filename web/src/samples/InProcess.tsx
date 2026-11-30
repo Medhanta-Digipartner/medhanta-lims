@@ -65,7 +65,7 @@ function TakeDialog({ r, onCancel, onDone }: { r: LabRequestRow; onCancel: () =>
         <h2>In-process sample of {r.batchNo}</h2>
         <p>{r.editionName}: {[r.stageTitle, r.stepTitle].filter(Boolean).join(' › ')}, request {r.requestId}.</p>
         <p className="muted">Tested against {r.spec?.number}, version {r.spec?.versionNo}, for: {r.tests.map((t) => t.label).join(', ')}.</p>
-        <label>Quantity taken<input aria-label="Quantity taken" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="e.g. 10 unit doses, 100 mL" /></label>
+        <label>Quantity taken<input aria-label="Quantity taken" maxLength={60} value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="e.g. 10 unit doses, 100 mL" /></label>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions"><button type="button" onClick={onCancel}>Cancel</button><button className="primary" type="submit" disabled={busy || !quantity.trim()}>Make the sample</button></div>
       </form>

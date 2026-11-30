@@ -16,6 +16,7 @@ import { isHand, type Source } from '../../shared/engine/links.js';
 import { CHANGE_STEPS, approvedChange, namesProduct, type ChangeRead } from '../links.js';
 import { methodReportFacts } from './method-reports.js';
 import { useRefusal, type ReportFacts } from '../../shared/engine/method-validation.js';
+import { plantText } from '../../shared/plant-time.js';
 
 // Master versions: the model, the table, the draft routes, and the review and approval workflow (LIMS-01). A version
 // leaves draft only through that workflow (or, in tests, the database owner).
@@ -314,7 +315,7 @@ async function changeControlSource(app: FastifyInstance, number: string, v: Vers
   const names = namesMaster(c, v, await materialUsers(app, v));
   if (names === 'no') throw new ReviewError(409, 'other_product', [`${number} is for ${c.products} in QMS, not for ${product!.productCode} ${product!.productName}${isMaterialSpec(v) ? ' or a product that uses it' : ''}: pick the change control of this ${isMaterialSpec(v) ? 'material' : 'product'}.`]);
   if (!approvedChange(c)) throw new ReviewError(409, 'change_not_approved', [`${number} is at the step “${c.status.replaceAll('_', ' ')}” in QMS${c.qaApprovedAt ? '' : ' and not approved by QA'}: only a QA-approved change control (${CHANGE_STEPS.join(', ')}) can carry a new version.`]);
-  return { from: 'qms', asOf: c.qaApprovedAt, shown: `${c.number}: ${c.title ?? ''} (${c.status}, QA approved ${c.qaApprovedAt})${c.products ? `; products: ${c.products}` : `; QMS names no product: QA checked that it covers ${product?.productCode ?? 'this product'}`}` };
+  return { from: 'qms', asOf: c.qaApprovedAt, shown: `${c.number}: ${c.title ?? ''} (${c.status}, QA approved ${plantText(c.qaApprovedAt ?? '')})${c.products ? `; products: ${c.products}` : `; QMS names no product: QA checked that it covers ${product?.productCode ?? 'this product'}`}` };
 }
 
 class ReviewError extends Error {

@@ -3,6 +3,7 @@
 // identification method's report; a second person's confirmation of an imported alarm; QA's closure; the entries.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { plantTime } from '../api.js';
+import { plantText } from '../../../shared/plant-time.js';
 import { plainError } from '../api-floor.js';
 import { TextDialog } from '../stability/Stability.js';
 import { LEVEL_CHIP, LEVEL_WORDS, STATUS_CHIP, excursionAction, getExcursion, type ExcursionDetail } from './api-em.js';
@@ -38,7 +39,7 @@ export function ExcursionScreen({ id, onBack, onSample }: { id: number; onBack: 
         <dl className="details">
           <dt>Point</dt><dd>{x.point.code} {x.point.name} · {x.point.where}</dd>
           <dt>Sampling</dt><dd>{x.point.kind}{x.point.state ? `, ${x.point.state}` : ''}</dd>
-          <dt>Result</dt><dd>{x.result.shown}{x.result.why && x.result.why !== x.result.shown ? <span className="cell-sub">{x.result.why}</span> : null}</dd>
+          <dt>Result</dt><dd>{plantText(x.result.shown)}{x.result.why && x.result.why !== x.result.shown ? <span className="cell-sub">{x.result.why}</span> : null}</dd>
           {x.result.limit && <><dt>Limit</dt><dd>{x.result.limit}</dd></>}
           <dt>From</dt><dd>{x.origin === 'import' ? 'An alarm in a monitoring system\'s daily report' : <>Sample <button className="link dark" onClick={() => onSample(x.sampleId!)}>{x.sampleNo}</button>, analysis {x.result.analysisNo}</>}</dd>
           <dt>Investigation</dt><dd>{d.deviation ? <>Deviation <b>{d.deviation.number}</b>{d.deviation.shown ? ` · ${d.deviation.shown}` : ''}{d.deviation.byHand ? ' (typed by hand: DIVE not linked)' : ''}</>

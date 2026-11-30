@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { can, plantTime, type Me } from '../api.js';
 import { plainError } from '../api-floor.js';
-import { plantClock, plantDate } from '../../../shared/plant-time.js';
+import { plantClock, plantDate, plantText } from '../../../shared/plant-time.js';
 import { SampleScreen } from '../samples/SampleScreen.js';
 import { ControlChart } from './ControlChart.js';
 import {
@@ -301,7 +301,7 @@ function ApqrTab() {
           <T label="EM adverse trends" head={['Adverse trend', 'Room or system', 'Date', 'What', 'QC acknowledged']} none="No EM adverse trend in the period."
             rows={r.adverse.map((a) => [a.kind, a.room, plantDate(a.on), a.what, a.answer ? `${a.answer.by}: ${a.answer.reason}` : 'not yet'])} />
           <T label="Excursions" head={['Point', 'Level', 'Result', 'Deviation', 'Status', 'Recorded']} none="No excursions in the period."
-            rows={r.excursions.map((x) => [x.point, x.level, x.shown, x.deviation, x.closed ? 'closed' : 'open', plantTime(x.at)])} />
+            rows={r.excursions.map((x) => [x.point, x.level, plantText(x.shown), x.deviation, x.closed ? 'closed' : 'open', plantTime(x.at)])} />
         </section>
       )}
     </>

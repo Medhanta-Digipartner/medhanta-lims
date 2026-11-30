@@ -73,10 +73,10 @@ test('LIMS-07 a sample of a waiting MMS lot is registered, received and stored o
   // The chain of custody: registered, received, stored, each with the person and the plant time.
   const custody = page.getByRole('region', { name: 'Chain of custody' }).getByRole('listitem');
   await expect(custody).toHaveCount(3);
-  await expect(custody.nth(0)).toContainText(/Registered\s*SMP1, \d{1,2} \w{3}, \d{2}:\d{2} IST/);
+  await expect(custody.nth(0)).toContainText(/Registered\s*SMP1, \d{1,2} \w{3} \d{4}, \d{2}:\d{2} IST/);
   await expect(custody.nth(1)).toContainText('Received in QC');
   await expect(custody.nth(1)).toContainText('Condition: Sealed, labelled, 3 containers');
-  await expect(custody.nth(2)).toContainText(/Stored\s*Where: Sample store, shelf B2\s*SMP1, \d{1,2} \w{3}, \d{2}:\d{2} IST/);
+  await expect(custody.nth(2)).toContainText(/Stored\s*Where: Sample store, shelf B2\s*SMP1, \d{1,2} \w{3} \d{4}, \d{2}:\d{2} IST/);
 
   // Back on the list: the sample, stored; the lot is no longer offered for a release sample.
   await page.getByRole('button', { name: '← Samples' }).click();

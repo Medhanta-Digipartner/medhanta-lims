@@ -200,7 +200,7 @@ export function rawOf(v: Value | undefined): string | string[] {
   return typeof v === 'object' ? v.value : v;
 }
 
-// Plant time as every screen shows it: "15 Nov, 10:21 IST" (the year only when not this year).
+// Plant time as every screen shows it: "15 Nov 2026, 10:21 IST".
 export const plainClock = (iso: string) => plantClock(iso);
 
 /** Time left (or past) in words: "12 min", "1 h 05 min"; under 10 minutes with seconds. */

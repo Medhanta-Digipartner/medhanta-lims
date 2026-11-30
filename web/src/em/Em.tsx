@@ -7,7 +7,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { can, plantTime, type Me } from '../api.js';
 import { plainError } from '../api-floor.js';
 import { STATE_CHIP, STATE_LABEL, newVersion } from '../api-designer.js';
-import { plantDate } from '../../../shared/plant-time.js';
+import { plantDate, plantText } from '../../../shared/plant-time.js';
 import { monitoringSchema } from '../../../shared/master/monitoring.js';
 import { SampleScreen } from '../samples/SampleScreen.js';
 import { PlanEditor } from './PlanEditor.js';
@@ -184,7 +184,7 @@ function ExcursionsTab({ me, onOpen, onSample }: { me: Me; onOpen: (id: number) 
           <tbody>{d.excursions.map((x) => (
             <tr key={x.id} className="clickable" onClick={() => onOpen(x.id)}>
               <td><b>{x.point.code}</b><span className="cell-sub">{x.point.where}{x.point.grade ? ` (grade ${x.point.grade})` : ''}</span></td>
-              <td>{x.result.shown}<span className="cell-sub">{x.origin === 'import' ? 'monitoring report alarm' : x.sampleNo}</span></td>
+              <td>{plantText(x.result.shown)}<span className="cell-sub">{x.origin === 'import' ? 'monitoring report alarm' : x.sampleNo}</span></td>
               <td><span className={LEVEL_CHIP[x.level]}>{LEVEL_WORDS[x.level]}</span></td><td>{x.deviation ?? '—'}</td>
               <td><span className={STATUS_CHIP[x.status]}>{x.status}</span></td><td>{x.recordedByName}<span className="cell-sub">{plantTime(x.recordedAt)}</span></td>
             </tr>))}</tbody></table></div>)}

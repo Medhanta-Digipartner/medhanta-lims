@@ -151,7 +151,7 @@ test('LIMS-48 the reviewer stops an analysis still in progress from the To revie
   await sign(rev.page);
   await expect(inProgress).not.toContainText(analysis.analysisNo);
   await rev.page.goto(`/#/analysis/${analysis.id}`);
-  await expect(rev.page.getByRole('note')).toContainText(/^Stopped by REV1 at \d{1,2} \w{3}, \d\d:\d\d IST: The pH meter failed/);
+  await expect(rev.page.getByRole('note')).toContainText(/^Stopped by REV1 at \d{1,2} \w{3} \d{4}, \d\d:\d\d IST: The pH meter failed/);
   await expect(rev.page.locator('.bh')).toContainText('Stopped');
   await expect(rev.page.getByRole('button', { name: 'Stop the analysis' })).toHaveCount(0);
   await expect(rev.page.getByRole('region', { name: 'Review' })).toHaveCount(0);
