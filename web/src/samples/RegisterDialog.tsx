@@ -7,7 +7,7 @@ import { plainError } from '../api-floor.js';
 import { loadMasterData, type MasterData } from '../api-designer.js';
 import { Picker } from '../designer/ui.js';
 import { PROVIDER_NAME } from '../../../shared/engine/links.js';
-import { SAMPLE_PURPOSES, type SamplePurpose } from '../../../shared/engine/sample.js';
+import { REGISTER_PURPOSES, type SamplePurpose } from '../../../shared/engine/sample.js';
 import { plainSource, plantText } from '../../../shared/plant-time.js';
 import { SAMPLING_DETAILS, STARTING_MATERIALS, inProcessSpecRefusal, sampledProblem } from '../../../shared/master/spec.js';
 import { l19SamplingPlan } from '../../../shared/templates/index.js';
@@ -34,7 +34,8 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
   // LIMS-05: the specification's sampling plan: containers received → containers to sample; the numbers sampled.
   const [received, setReceived] = useState('');
   const [sampled, setSampled] = useState('');
-  const [purpose, setPurpose] = useState<SamplePurpose>(initial);
+  // Only the purposes the server registers (an in-process or EM sample is made elsewhere).
+  const [purpose, setPurpose] = useState<SamplePurpose>(REGISTER_PURPOSES.includes(initial) ? initial : 'release');
   const [error, setError] = useState('');
   const [sampledErr, setSampledErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,7 +90,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
         {hand ? (<>
           <p className="notice">{PROVIDER_NAME[source]} is not reachable now. Type the {what} number from its label and pick what it is; the sample is marked
             “typed by hand” and a second person checks it before it is received.</p>
-          <label>{what === 'lot' ? 'Lot number' : 'Batch number'}<input aria-label={what === 'lot' ? 'Lot number' : 'Batch number'} value={lotNo} onChange={(e) => setLotNo(e.target.value)} /></label>
+          <label>{what === 'lot' ? 'Lot number' : 'Batch number'}<input aria-label={what === 'lot' ? 'Lot number' : 'Batch number'} maxLength={60} value={lotNo} onChange={(e) => setLotNo(e.target.value)} /></label>
           {source === 'mms' && <SupplierBatchField lot={lotNo} value={supplierBatch} onChange={setSupplierBatch} />}
           {item ? (
             <p><b>{item.code}</b> {item.name} <button type="button" className="link dark" onClick={() => { setItem(null); setSpecs(null); setSpecId(null); }}>Change</button></p>
@@ -110,7 +111,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
           </label>
         ))}
         <div className="form-grid">
-          <label>Quantity taken<input aria-label="Quantity" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="e.g. 120 g" /></label>
+          <label>Quantity taken<input aria-label="Quantity" maxLength={60} value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="e.g. 120 g" /></label>
           {planned ? <label>Containers received<input aria-label="Containers received" inputMode="numeric" value={received} onChange={(e) => {
             setReceived(e.target.value);
             const k = Number(e.target.value);
@@ -118,7 +119,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
           }} /></label>
             : <label>Containers sampled<input aria-label="Containers sampled" inputMode="numeric" value={containers} onChange={(e) => setContainers(e.target.value)} placeholder="optional" /></label>}
           <label>Purpose<select aria-label="Purpose" value={purpose} onChange={(e) => { const p = e.target.value as SamplePurpose; setPurpose(p); if (specs && !specs.some((x) => x.id === specId && usable(x, p))) setSpecId(firstFor(specs, p)); }}>
-            {SAMPLE_PURPOSES.map((p) => <option key={p} value={p}>{PURPOSE_LABEL[p]}</option>)}</select></label>
+            {REGISTER_PURPOSES.map((p) => <option key={p} value={p}>{PURPOSE_LABEL[p]}</option>)}</select></label>
         </div>
         {planned && (
           <div className="summary-box" aria-label="Sampling plan">

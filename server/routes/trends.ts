@@ -23,7 +23,7 @@ import {
 } from '../../shared/engine/trends.js';
 import { l18ControlChart, NELSON_RULES } from '../../shared/templates/lab-trend.js';
 import type { Limit } from '../../shared/templates/rounding.js';
-import { plantDate } from '../../shared/plant-time.js';
+import { plantDate, plantText } from '../../shared/plant-time.js';
 
 // Trends, KPIs, the workload planner and the APQR data (plan 2.10, 2.11; LIMS-25, LIMS-42), build step 8. Everything is
 // read from this product's own records when asked (the results as QC decided on them, the analyses and their events,
@@ -577,11 +577,11 @@ export function apqrDoc(r: Apqr, by: string, printedAt = new Date(), demo = fals
       r.changes.map((c) => [c.kind, c.number, c.name, c.versionNo, plant(c.effectiveAt), c.changeControl, plant(c.retiredAt)]), 'No version made effective in the period.'),
     h2(`Stability (${r.stabilityResults.n} stability results decided in the period, ${r.stabilityResults.failed} failed)`),
     table(['Study', 'Batch or lot', 'Protocol', 'Placed', 'Last time point (months)', 'Latest signed evaluation'],
-      r.stability.map((s) => [s.studyNo, s.lotNo, s.protocol, s.t0, s.lastMonth, s.evaluation]), 'No stability study of this item.'),
+      r.stability.map((s) => [s.studyNo, s.lotNo, s.protocol, plantDate(s.t0), s.lastMonth, s.evaluation]), 'No stability study of this item.'),
     h2('Environmental monitoring and water (the plant, in the period)'),
     table(['Point', 'Name', 'Room or system', 'Grade', 'Sampling', 'Results', 'Alert', 'Action'], r.em.map((e) => [e.point, e.name, e.where, e.grade, e.kind, e.n, e.alert, e.action]), 'No EM or water results decided in the period.'),
-    table(['Adverse trend', 'Room or system', 'Date', 'What', 'QC acknowledged'], r.adverse.map((a) => [a.kind, a.room, a.on, a.what, a.answer ? `${a.answer.by}, ${plant(a.answer.at)}: ${a.answer.reason}` : 'not yet']), 'No EM adverse trend in the period.'),
-    table(['Point', 'Level', 'Result', 'Deviation', 'Status', 'Recorded'], r.excursions.map((x) => [x.point, x.level, x.shown, x.deviation, x.closed ? 'closed' : 'open', plant(x.at)]), 'No excursions in the period.'),
+    table(['Adverse trend', 'Room or system', 'Date', 'What', 'QC acknowledged'], r.adverse.map((a) => [a.kind, a.room, plantDate(a.on), a.what, a.answer ? `${a.answer.by}, ${plant(a.answer.at)}: ${a.answer.reason}` : 'not yet']), 'No EM adverse trend in the period.'),
+    table(['Point', 'Level', 'Result', 'Deviation', 'Status', 'Recorded'], r.excursions.map((x) => [x.point, x.level, plantText(x.shown), x.deviation, x.closed ? 'closed' : 'open', plant(x.at)]), 'No excursions in the period.'),
   ];
   return pageFrame(`Medhanta QLIMS · APQR lab data · ${r.item.code}`, by, content, printedAt, demo);
 }

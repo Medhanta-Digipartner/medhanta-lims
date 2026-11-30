@@ -18,7 +18,7 @@ import { sampleTestResults, type TestResult } from './analyses.js';
 import { sampleTrend } from './trends.js';
 import { loadForms } from './forms.js';
 import {
-  PROVIDER_NAME, SAMPLE_ACTIONS, SAMPLE_ACTION_NAMES, SAMPLE_PURPOSES, isHand, sampleRefusal, sampleStatus,
+  PROVIDER_NAME, SAMPLE_ACTIONS, SAMPLE_ACTION_NAMES, SAMPLE_PURPOSES, isHand, registerPurposeRefusal, sampleRefusal, sampleStatus,
   type LinkState, type SampleAction, type SampleEvent, type SamplePurpose, type Source,
 } from '../../shared/engine/index.js';
 import { plantDate, plantTimesIn } from '../../shared/plant-time.js';
@@ -194,8 +194,7 @@ const registerBody = z.object({
   // A material lot's supplier's batch, typed only when neither MMS nor an earlier record of the lot gives it.
   supplierBatch: text(60).optional(),
   // A monitoring sample is taken from its plan (server/routes/em.ts), not registered.
-  purpose: z.enum(SAMPLE_PURPOSES).default('release').refine((p) => p !== 'monitoring', 'an EM or water sample is taken from its monitoring plan')
-    .refine((p) => p !== 'in_process', 'an in-process sample is made by picking its TrueBatch lab request'),
+  purpose: z.enum(SAMPLE_PURPOSES).default('release').superRefine((p, ctx) => { const no = registerPurposeRefusal(p); if (no) ctx.addIssue({ code: 'custom', message: no }); }),
 }).strict();
 const ACTION_BODIES: Record<SampleAction, z.ZodTypeAny> = {
   check: z.object({}),

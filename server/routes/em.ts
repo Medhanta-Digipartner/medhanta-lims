@@ -8,6 +8,7 @@ import { usableItem } from '../master.js';
 import { batchShown, newSample, type MonitoringTaken, type SampleItem } from './samples.js';
 import { shownFigure } from '../coa.js';
 import { plantToday } from './inventory.js';
+import { plantDate } from '../../shared/plant-time.js';
 import { sampleTestResults } from './analyses.js';
 import type { SpecDoc } from '../../shared/master/spec.js';
 import { limitText } from '../../shared/master/spec.js';
@@ -401,7 +402,7 @@ export function emRoutes(app: FastifyInstance, sql: Sql) {
     try {
       const parsed = parseReport(b.kind as ReportKind, b.content);
       if (!parsed.ok) throw new EmError(400, 'bad_file', [parsed.message]);
-      if (parsed.date > today()) throw new EmError(400, 'bad_file', [`The report is of ${parsed.date}, a day still to come.`]);
+      if (parsed.date > today()) throw new EmError(400, 'bad_file', [`The report is of ${plantDate(parsed.date)}, a day still to come.`]);
       const bytes = Buffer.from(b.content, 'utf8');
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       // Where each row is: a room of master data (particle counters), or a water point of an effective plan.
@@ -431,7 +432,7 @@ export function emRoutes(app: FastifyInstance, sql: Sql) {
         for (const { r, i } of alarms) {
           await tx`insert into em_excursions (origin, import_id, row_no, level, point, result, recorded_by)
             values ('import', ${imp!.id}, ${i + 1}, ${r.alarm === 'ACTION' ? 'action' : 'alert'}, ${tx.json(points.get(r.where)! as never)},
-              ${tx.json({ shown: `${parsed.date}: ${rowWords(b.kind as ReportKind, r as ReportRow)}: ${r.alarm} alarm`, values: r.values, ...(r.channel ? { channel: r.channel } : {}) } as never)}, ${user.id})`;
+              ${tx.json({ shown: `${plantDate(parsed.date)}: ${rowWords(b.kind as ReportKind, r as ReportRow)}: ${r.alarm} alarm`, values: r.values, ...(r.channel ? { channel: r.channel } : {}) } as never)}, ${user.id})`;
         }
         await audit(tx, { actorId: user.id, action: 'em.report_imported', objectType: 'em_import', objectId: imp!.id, new: { kind: b.kind, fileName: b.fileName, size: bytes.length, sha256, date: parsed.date, rows: parsed.rows.length, alarms: alarms.length } });
         return { id: imp!.id, sha256, date: parsed.date, rows: parsed.rows.length, alarms: alarms.length };

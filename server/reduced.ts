@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Sql, Tx } from './db.js';
-import { PLANT_TZ } from '../shared/plant-time.js';
+import { PLANT_TZ, plantDate } from '../shared/plant-time.js';
 import type { SpecDoc } from '../shared/master/spec.js';
 import { reducedTestingProblems, type LotSupplier, type PastLot, type ReducedFacts, type SupplierApproval } from '../shared/engine/reduced.js';
 import { oosOfSamples } from './routes/oos.js';
@@ -48,7 +48,7 @@ export async function reducedFacts(q: Sql | Tx, app: FastifyInstance, s: { id: n
     basis: { manufacturerId: lot.manufacturerId, manufacturer, manufacturerAddress: mf?.address ?? null, supplierId: lot.supplierId, supplier: sp?.name ?? lot.supplierId,
       manufacturerBatchNo: lot.manufacturerBatchNo, broker: approval?.isBroker ?? false, approval: approval?.recordNumber ?? null,
       approvedUntil: approval?.approvedUntil ?? null, reducedTestingApprovedAt: approval?.reducedTestingApprovedAt ?? null,
-      lastFull: lastFull ? `${lastFull.sampleNo} (${lastFull.approvedOn})` : null, fullEvery: rt.fullEvery, months: rt.months },
+      lastFull: lastFull ? `${lastFull.sampleNo} (${plantDate(lastFull.approvedOn)})` : null, fullEvery: rt.fullEvery, months: rt.months },
   };
 }
 

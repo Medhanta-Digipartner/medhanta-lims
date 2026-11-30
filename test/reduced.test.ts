@@ -221,7 +221,7 @@ describe('on the server', () => {
     const d = await detail(s2);
     expect(d.reducedTesting!.problems).toEqual([]);
     expect(d.reducedTesting!.basis).toMatchObject({ manufacturer: 'Demo Fine Chem', manufacturerAddress: 'Plot 7, Demo Industrial Area', supplier: 'Demo Traders', manufacturerBatchNo: 'DFC-2602',
-      broker: false, approval: 'SA-26-0007', lastFull: expect.stringMatching(/^LS\d+ \(\d{4}-\d\d-\d\d\)$/), fullEvery: 3, months: 12 });
+      broker: false, approval: 'SA-26-0007', lastFull: expect.stringMatching(/^LS\d+ \(\d{1,2} [A-Z][a-z]{2} \d{4}\)$/), fullEvery: 3, months: 12 });
     expect((await detail(s2, 'viewer')).reducedTesting!.problems[0]).toBe('Reduced testing is recorded by QC with the QC approval permission.');
     expect((await as('analyst', 'POST', `/api/samples/${s2}/reduced-testing`)).statusCode).toBe(403);
     // A certificate result before QC records reduced testing is refused.

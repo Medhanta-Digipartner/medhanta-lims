@@ -5,6 +5,7 @@
  * needs (a standard's potency and basis, a volumetric solution's factor) come with the item, never typed.
  */
 import type { Block, BlockField } from '../blocks/format.js';
+import { plantDate } from '../plant-time.js';
 
 // animal (LIMS-39): a lab animal where a site uses them: identified, kept suitable (blocked when not), its health checks
 // and uses written as entries.
@@ -114,7 +115,7 @@ function current(events: readonly ItemEvent[], kind: ItemEventKind) {
   return e ? { e, checked: !!checkedBy(events, e) } : null;
 }
 /** A date in words for the reasons (31 Dec 2026). */
-export const dayWords = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace(/\bSept\b/, 'Sep');
+export const dayWords = (day: string) => plantDate(day);
 
 /**
  * May the item be used today (the plant date), and if not, why (every reason, in plain words); with the values it

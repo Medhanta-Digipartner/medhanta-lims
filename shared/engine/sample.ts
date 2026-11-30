@@ -10,6 +10,15 @@ import { reserveShortfall, type ReserveNeed } from './reserve.js';
 export const SAMPLE_PURPOSES = ['release', 'retest', 'stability', 'investigation', 'monitoring', 'in_process'] as const;
 export type SamplePurpose = (typeof SAMPLE_PURPOSES)[number];
 /**
+ * Why a purpose is not registered by the Register dialog (null: it is): an EM or water sample is taken from its
+ * monitoring plan, an in-process sample made by picking its TrueBatch lab request. The server refuses these; the
+ * dialog does not offer them.
+ */
+export const registerPurposeRefusal = (p: SamplePurpose): string | null => (p === 'monitoring' ? 'an EM or water sample is taken from its monitoring plan'
+  : p === 'in_process' ? 'an in-process sample is made by picking its TrueBatch lab request' : null);
+/** The purposes a sample may be registered with (the Register dialog's choices). */
+export const REGISTER_PURPOSES = SAMPLE_PURPOSES.filter((p) => !registerPurposeRefusal(p));
+/**
  * The name of an approved sample's report: a certificate of analysis for a lot or batch; a test report of an in-process
  * request (owner 19 Nov 2026); an EM or water result report for a monitoring sample (backlog 19 Nov: not a CoA).
  */

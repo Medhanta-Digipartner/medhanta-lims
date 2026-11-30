@@ -7,25 +7,32 @@ const STAMP = /\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\
 // The browser's and Node's date words write September "Sept" (en-GB, en-IN); every date here says "Sep".
 export const sep = (s: string) => s.replace(/\bSept\b/g, 'Sep');
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 /**
- * One instant in plant time, the one format of every screen (owner, 17 Nov 2026): "17 Nov, 16:32 IST", with the year
- * only when it is not this year ("17 Nov 2025, 16:32 IST"); to the minute, never seconds. `full`: always with the year,
- * for the printed record ("17 Nov 2026, 16:32 IST").
+ * One instant in plant time, the one format of every screen, PDF and message (all products, 30 Nov 2026):
+ * "30 Nov 2026, 14:05 IST": always the year, 24-hour clock, to the minute, never seconds. Built from the parts with
+ * the month words above, so September is "Sep". `full` and `now` are kept for older callers; the year is always shown.
  */
-export function plantClock(t: string | Date, full = false, now: Date = new Date()): string {
+export function plantClock(t: string | Date, _full = false, _now: Date = new Date()): string {
   const d = new Date(t);
-  const year = (x: Date) => x.toLocaleString('en-GB', { timeZone: PLANT_TZ, year: 'numeric' });
-  const s = d.toLocaleString('en-GB', { timeZone: PLANT_TZ, day: 'numeric', month: 'short', ...(full || year(d) !== year(now) ? { year: 'numeric' } : {}),
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  return `${sep(s)} IST`;
+  if (Number.isNaN(d.getTime())) return String(t);
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: PLANT_TZ, year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}, ${p.hour === '24' ? '00' : p.hour}:${p.minute} IST`;
 }
 
 // A calendar date on its own ("2029-10-31": a lot's expiry, a date of manufacture), not inside a code or a time stamp.
 const DATE = /(?<![\w-])(\d{4})-(\d{2})-(\d{2})(?![\w-]|[T ]\d{2}:)/g;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** A calendar date as people read it: "31 Oct 2029" (the date itself, no time zone); anything else unchanged. */
-export function plantDate(date: string): string {
+/**
+ * A calendar date as people read it: "31 Oct 2029" (the date itself, no time zone). An instant (a time stamp or a Date)
+ * gives its plant day ("2026-11-30T18:30:00Z" → "1 Dec 2026"); anything else unchanged.
+ */
+export function plantDate(date: string | Date): string {
+  if (date instanceof Date || new RegExp(`^${STAMP.source}$`).test(date)) {
+    const d = date instanceof Date ? date : new Date(date.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
+    return Number.isNaN(d.getTime()) ? String(date) : plantClock(d).replace(/, \d\d:\d\d IST$/, '');
+  }
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
   return m && month && Number(m[3]) >= 1 && Number(m[3]) <= 31 ? `${Number(m[3])} ${month} ${m[1]}` : date;

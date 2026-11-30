@@ -1,4 +1,5 @@
 import { plantClock } from '../../shared/plant-time.js';
+import { plainProblem } from '../../shared/plain-problem.js';
 
 export class ApiError extends Error {
   constructor(
@@ -34,7 +35,11 @@ async function request<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string,
     credentials: 'same-origin',
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? 'error', data.message, data.problems ?? []);
+  // A field's problem in plain words, never the checks' own text ("Quantity: at most 60 characters").
+  if (!res.ok) {
+    const problems = ((data.problems ?? []) as string[]).map(plainProblem);
+    throw new ApiError(res.status, data.error ?? 'error', data.error === 'invalid' && problems.length ? problems[0] : data.message, problems);
+  }
   return data as T;
 }
 
@@ -49,7 +54,7 @@ export interface Me {
 }
 export const can = (me: Me, code: string) => me.permissions.includes(`lims.${code}`);
 
-// Times are shown in plant time with the zone label, as on every screen: "15 Nov, 10:21 IST".
+// Times are shown in plant time with the zone label, as on every screen: "15 Nov 2026, 10:21 IST".
 export function plantTime(iso: string | null): string {
   if (!iso) return '—';
   return plantClock(iso);

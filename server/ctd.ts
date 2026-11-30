@@ -8,6 +8,7 @@ import { schedule } from '../shared/engine/stability.js';
 import type { NumericTest, ResultPoint } from '../shared/engine/stability-evaluation.js';
 import { resultFigure } from './coa.js';
 import { pageFrame, plant, runs } from './pdf.js';
+import { plantDate } from '../shared/plant-time.js';
 
 export interface CtdCell { figure: string; pass: boolean | null; decided: string | null; oot: string | null; ootAnswer: string | null; sampleNo: string; analysisNo: string }
 export interface CtdTable {
@@ -74,7 +75,7 @@ export function ctdDoc(item: Item, tables: readonly CtdTable[], evals: readonly 
   for (const t of tables) {
     const e = evaluationOf(evals, t);
     content.push({ text: runs(`${item.of === 'material' ? 'Lot' : 'Batch'} ${t.lotNo} · ${t.condition} (${t.role}) · study ${t.studyNo}`), bold: true, fontSize: 10, margin: [0, 8, 0, 2] });
-    content.push(small(`Protocol ${t.protocolNumber}, version ${t.protocolVersionNo} · container closure ${t.pack} · placed ${t.t0}${e ? ` · ${what} ${e.months} months (signed evaluation)` : ''}`, { margin: [0, 0, 0, 3] }));
+    content.push(small(`Protocol ${t.protocolNumber}, version ${t.protocolVersionNo} · container closure ${t.pack} · placed ${plantDate(t.t0)}${e ? ` · ${what} ${e.months} months (signed evaluation)` : ''}`, { margin: [0, 0, 0, 3] }));
     content.push({ table: { headerRows: 1, dontBreakRows: true, widths: [90, 80, ...t.months.map(() => '*')], body: [
       [th('Test'), th('Acceptance criterion'), ...t.months.map((m) => th(`${m} months`))],
       ...t.rows.map((r) => [small(r.name, { bold: true }), small(r.criterion), ...t.months.map((m) => { const c = r.cells[m]; return c ? small(mark(c), { color: c.pass === false || c.oot ? RED : undefined }) : small('—'); })]),
