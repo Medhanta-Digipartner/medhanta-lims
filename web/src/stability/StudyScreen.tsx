@@ -10,6 +10,7 @@ import { conditionLabel, PURPOSE_WORDS } from '../../../shared/master/protocol.j
 import { getStudy, studyAction, STATE_CHIPS, STATE_WORDS, type Point, type StudyDetail } from './api-stability.js';
 import { TextDialog } from './Stability.js';
 import { EvaluationPanel } from './Evaluation.js';
+import { supplierBatchWords } from '../samples/SupplierBatch.js';
 
 const ENTRY: Record<string, string> = { placed: 'Placed', extra: 'Extra placed', extra_approved: 'Extra placement approved by QA', pulled: 'Pulled', checked: 'Checked by a second person', note: 'Note' };
 
@@ -54,6 +55,7 @@ export function StudyScreen({ me, id, onBack, onProduct }: { me: Me; id: number;
           <dt>Per time point</dt><dd>{d.protocol.quantity.amount} {d.protocol.quantity.unit}, window ± {d.protocol.pullWindowDays} days</dd>
           {s.cell && <><dt>Matrix cell</dt><dd>{s.cell}</dd></>}
           <dt>Source</dt><dd>{sourceWords(s.source)}</dd>
+          {d.supplierBatch && <><dt>Supplier's batch</dt><dd>{supplierBatchWords(d.supplierBatch)}</dd></>}
           <dt>Started</dt><dd>{s.createdByName}, {plantTime(s.createdAt)}</dd>
         </dl>
         {d.toCheck.map((c) => (

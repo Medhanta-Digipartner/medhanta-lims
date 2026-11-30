@@ -52,6 +52,9 @@ await rc.unsafe(`drop schema if exists ${E2E_MMS} cascade; create schema ${E2E_M
   -- The specification-pick journey: a lot of RM-077 in 2 drums, identified drum by drum (LIMS-08).
   insert into ${E2E_MMS}.lot_v1 (lot_number, kind, material_master_id, material_code, status, expiry_date, stock, unit) values
     ('RM-ID1', 'material', '${E2E_IDENT_ID}', 'RM-077', 'quarantine', '2030-06-30', 17.69, 'kg');
+  -- The retest-container journey: another lot of RM-077, its supplier's batch given by MMS.
+  insert into ${E2E_MMS}.lot_v1 (lot_number, kind, material_master_id, material_code, status, expiry_date, stock, unit, manufacturer_batch_no) values
+    ('RM-ID2', 'material', '${E2E_IDENT_ID}', 'RM-077', 'quarantine', '2030-06-30', 20, 'kg', 'SUP-077-2611');
   grant usage on schema ${E2E_MMS} to lims_app; grant select on all tables in schema ${E2E_MMS} to lims_app;`);
 // TrueBatch Liquids' lab_request_v1 (the in-process journey): the bulk test of batch DEM-IPC-01, open.
 await rc.unsafe(`drop schema if exists ${E2E_LQ} cascade; create schema ${E2E_LQ};

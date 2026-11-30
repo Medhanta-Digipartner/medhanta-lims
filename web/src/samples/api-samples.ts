@@ -28,6 +28,8 @@ export interface SampleEntry {
   signature: { printedName: string; signedAt: string; meaning: string } | null;
 }
 export interface SampleDetail {
+  // A material lot's supplier's batch: as the sample recorded it (from null), else as known now.
+  supplierBatch: SupplierBatch;
   sample: { id: number; sampleNo: string; purpose: SamplePurpose; lotNo: string; item: SampleItem; source: Source; quantity: string; containers: number | null;
     registeredByName: string; registeredAt: string;
     // LIMS-05: the sampling plan as applied.
@@ -66,13 +68,16 @@ export interface TestResult { analysisId: number; analysisNo: string; status: st
   container?: number | null; outside?: OutsideFacts }
 export interface RegisterInput {
   source: From; lotNumber?: string; batchNumber?: string; byHand?: boolean; itemOf?: 'material' | 'product'; itemId?: string; specVersionId: number;
-  quantity: string; containers?: number; received?: number; sampled?: number[]; purpose: SamplePurpose;
+  quantity: string; containers?: number; received?: number; sampled?: number[]; purpose: SamplePurpose; supplierBatch?: string;
 }
 
 export const sampleRequests = () => api<Requests>('GET', '/api/sample-requests');
 export const listSamples = () => api<SampleListRow[]>('GET', '/api/samples');
 export const getSample = (id: number) => api<SampleDetail>('GET', `/api/samples/${id}`);
 export const specsFor = (of: 'material' | 'product', itemId: string) => api<SpecChoice[]>('GET', `/api/sample-specs?of=${of}&itemId=${encodeURIComponent(itemId)}`);
+/** A material lot's supplier's batch: pulled (from MMS, or an earlier sample or study of the lot), or null. */
+export type SupplierBatch = { batch: string; from: string | null } | null;
+export const supplierBatchOf = (lot: string) => api<{ supplierBatch: SupplierBatch }>('GET', `/api/supplier-batch?lot=${encodeURIComponent(lot)}`);
 export const registerSample = (b: RegisterInput) => api<{ id: number; sampleNo: string }>('POST', '/api/samples', b);
 export const decide = (id: number, decision: 'approve' | 'reject', body: object) => api<{ ok: true; coaNo?: string }>('POST', `/api/samples/${id}/${decision}`, body);
 export const answerOot = (id: number, body: { test: string; answer: 'no action' | 'investigation'; reason: string }) => api<{ ok: true }>('POST', `/api/samples/${id}/oot`, body);

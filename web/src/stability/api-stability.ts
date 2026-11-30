@@ -4,7 +4,7 @@ import type { MasterState } from '../../../shared/master/schema.js';
 import type { ProtocolDoc } from '../../../shared/master/protocol.js';
 import type { ChamberRef, Stock, StudyEvent } from '../../../shared/engine/stability.js';
 import type { LinkState, Source } from '../../../shared/engine/links.js';
-import type { SampleItem } from '../samples/api-samples.js';
+import type { SampleItem, SupplierBatch } from '../samples/api-samples.js';
 
 export interface ProtocolRow { id: number; masterId: number; versionNo: number; state: MasterState; header: ProtocolDoc['header']; createdAt: string; createdByName: string }
 export interface ProtocolVersion { id: number; masterId: number; versionNo: number; state: MasterState; kind: 'protocol'; doc: ProtocolDoc; createdBy: number; createdAt: string }
@@ -22,6 +22,8 @@ export interface Studies { today: string; studies: StudyListRow[]; due: DueRow[]
 export type Entry = StudyEvent & { personName: string; at: string; signature: { printedName: string; signedAt: string } | null };
 export interface Mkt { ok: boolean; value?: string; shown?: string; message?: string }
 export interface StudyDetail {
+  // A material lot's supplier's batch: as the study recorded it (from null), else as known now.
+  supplierBatch: SupplierBatch;
   study: { id: number; studyNo: string; protocolVersionId: number; lotNo: string; item: SampleItem; source: Source; cell: string | null; t0: string;
     createdByName: string; createdAt: string; protocolVersionNo: number; protocolState: string };
   protocol: ProtocolDoc; events: Entry[]; today: string; points: Point[]; stock: Stock[];
@@ -47,7 +49,7 @@ export const getProtocol = (id: number) => api<ProtocolVersion>('GET', `/api/mas
 export const saveProtocol = (id: number, doc: ProtocolDoc) => api<{ ok: true }>('PUT', `/api/master-versions/${id}`, { doc });
 export const createProtocol = (doc: ProtocolDoc) => api<{ id: number }>('POST', '/api/masters', { kind: 'protocol', doc });
 export const effectiveProtocols = () => api<{ id: number; versionNo: number; doc: ProtocolDoc }[]>('GET', '/api/stability/protocols');
-export const batchesFor = (protocol: number) => api<{ from: 'truebatch' | 'mms'; link: LinkState; api?: boolean; batches: { number: string; shown: string }[] }>('GET', `/api/stability/batches?protocol=${protocol}`);
+export const batchesFor = (protocol: number) => api<{ from: 'truebatch' | 'mms'; link: LinkState; api?: boolean; batches: { number: string; shown: string; api?: boolean }[] }>('GET', `/api/stability/batches?protocol=${protocol}`);
 export const listChambers = () => api<Chamber[]>('GET', '/api/stability/chambers');
 export const startStudy = (b: object) => api<{ id: number; studyNo: string }>('POST', '/api/stability/studies', b);
 export const listStudies = () => api<Studies>('GET', '/api/stability/studies');

@@ -6,7 +6,7 @@ import { parseId, requirePermission } from '../auth.js';
 import { usableItem } from '../master.js';
 import type { BatchRead, LotRead } from '../links.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
-import { batchItemOf, batchShown, lotShown, newSample, type SampleItem } from './samples.js';
+import { SupplierBatchError, batchItemOf, batchShown, lotShown, newSample, shownSupplierBatch, supplierBatchToRecord, type SampleItem } from './samples.js';
 import { plantToday } from './inventory.js';
 import { sampleTestResults } from './analyses.js';
 import { conditionLabel, type ProtocolDoc } from '../../shared/master/protocol.js';
@@ -103,6 +103,8 @@ const BODIES = {
     // Typed by hand while TrueBatch (or MMS) is absent or down; then a second person checks the study.
     byHand: z.boolean().default(false),
     cell: text(120).optional(),
+    // A material lot's supplier's batch, typed only when neither MMS nor an earlier record of the lot gives it.
+    supplierBatch: text(60).optional(),
     placements: z.array(z.object({ condition: z.string().min(1).max(40), chamberItemId: z.string().min(1).max(100), quantity }).strict()).min(1).max(10),
   }).strict(),
   pull: z.object({ condition: z.string().min(1).max(40), month: z.number().int().min(0).max(120), late: z.object({ reason: text(1000), deviation: text(60) }).strict().optional() }).strict(),
@@ -141,7 +143,7 @@ export function stabilityRoutes(app: FastifyInstance, sql: Sql) {
     const [r, api] = await Promise.all([app.links.mms.usable(h.itemId, '1900-01-01'), app.links.truebatch.ofProduct(h.code)]);
     const apiBatches = api.state === 'ok' ? api.value.filter(isApiBatch) : [];
     return { from: r.state !== 'ok' && apiBatches.length ? 'truebatch' : 'mms', link: apiBatches.length ? 'ok' : r.state, api: apiBatches.length > 0,
-      batches: [...(r.state === 'ok' ? r.value.map((l) => ({ number: l.lotNumber, shown: lotShown(l) })) : []), ...apiBatches.map((b) => ({ number: b.batchNumber, shown: batchShown(b) }))] };
+      batches: [...(r.state === 'ok' ? r.value.map((l) => ({ number: l.lotNumber, shown: lotShown(l) })) : []), ...apiBatches.map((b) => ({ number: b.batchNumber, shown: batchShown(b), api: true }))] };
   });
 
   // The chambers (master-data equipment named a chamber) and whether each may hold samples now (the Logbook decides).
@@ -195,6 +197,14 @@ export function stabilityRoutes(app: FastifyInstance, sql: Sql) {
           source = { from: 'mms', asOf: l.dataAsOf, shown: lotShown(l) };
         }
       }
+      // A material lot (not a TrueBatch API batch, made here): its supplier's batch, pulled where it can be (samples.ts).
+      if (h.of === 'material' && (source.from === 'mms' || source.from === 'hand')) {
+        const supplierBatch = await supplierBatchToRecord(app, sql, b.batchNumber, b.supplierBatch).catch((e) => {
+          if (e instanceof SupplierBatchError) throw new StabilityError(409, 'supplier_batch', [e.message]);
+          throw e;
+        });
+        if (supplierBatch) source = { ...source, supplierBatch };
+      } else if (b.supplierBatch) throw new StabilityError(400, 'invalid', [`Batch ${b.batchNumber} is made in the plant: it has no supplier's batch.`]);
       const item = h.of === 'product' ? usableItem(await app.master.products(), h.itemId, 'product') : usableItem(await app.master.materials(), h.itemId, 'material');
       // 2. each condition in a chamber the Logbook says is fit (LIMS-28), with enough units for its time points
       const t0 = today();
@@ -275,7 +285,7 @@ export function stabilityRoutes(app: FastifyInstance, sql: Sql) {
     // Typed by hand, waiting for a second person: the study's batch (entry 0), a chamber without the Logbook, a late pull's deviation.
     const typed = [...(l.s.source.from === 'hand' ? [0] : []), ...l.events.filter((e) => (e.kind === 'placed' && e.payload.chamberByHand) || (e.kind === 'pulled' && e.payload.late?.byHand)).map((e) => e.id)];
     return {
-      study: { ...l.s, protocol: undefined }, protocol: l.s.protocol, events: l.events, today: now,
+      study: { ...l.s, protocol: undefined }, protocol: l.s.protocol, events: l.events, today: now, supplierBatch: await shownSupplierBatch(app, sql, l.s),
       // Why each time point may not be pulled now (an overdue one: whether it may be, given its reason and deviation).
       points: ps.map((p) => ({ ...p, refusal: !may ? 'Pulls need the sample register permission.' : p.state === 'pulled' ? null
         : pullRefusal(l.s.protocol, facts(l.s), l.events, p.condition, p.month, now, p.state === 'overdue' ? { reason: 'given', deviation: 'given' } : undefined, l.s.cell) })),

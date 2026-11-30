@@ -9,9 +9,10 @@ import { analysisLink, go, plainError } from '../api-floor.js';
 // oos: a retest of an OOS whose result QA invalidated (LIMS-24): the new analysis is linked to it.
 // container: LIMS-08, the container of a starting material whose identity this analysis tests (prefilled); containers:
 // the identity sample's containers when this method does an identity test of it (containerChoice): then the container is
-// picked here, before signing ('needed': the method does only identity tests; 'optional': without one it does the others).
+// picked here, before signing ('needed': the method does only identity tests, or a retest of a container's identity;
+// 'optional': without one it does the others). off: the containers not offered, with why (an open analysis of it, ...).
 export function IssueDialog({ row, sampleId, sampleNo, oos, container: prefilled, containers, onCancel }: { row: { id: number; versionNo: number; header: { code: string; name: string } }; sampleId?: number; sampleNo?: string; oos?: { id: number; oosNo: string }; container?: number;
-  containers?: { of: number; choice: 'needed' | 'optional'; open?: Record<number, string> }; onCancel: () => void }) {
+  containers?: { of: number; choice: 'needed' | 'optional'; off?: Record<number, string> }; onCancel: () => void }) {
   const [v, setV] = useState<Version | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [signing, setSigning] = useState(false);
@@ -41,7 +42,7 @@ export function IssueDialog({ row, sampleId, sampleNo, oos, container: prefilled
         <p>{doc.header.code} · {doc.header.name}, version {row.versionNo}{sampleNo ? `, for sample ${sampleNo}` : ''}{container ? `, identity of container ${container}` : ''}{oos ? `, as a retest of ${oos.oosNo}` : ''}. The analysis number is given by the server.</p>
         {containers && <label>Container (identity test)<select aria-label="Container" value={container ?? ''} onChange={(e) => { setContainer(e.target.value ? Number(e.target.value) : undefined); setProblems([]); }}>
           <option value="">{containers.choice === 'needed' ? '— pick the container' : '— none (the method\'s other tests)'}</option>
-          {Array.from({ length: containers.of }, (_, k) => <option key={k} value={k + 1} disabled={!!containers.open?.[k + 1]}>Container {k + 1}{containers.open?.[k + 1] ? ` (${containers.open[k + 1]} is open)` : ''}</option>)}</select></label>}
+          {Array.from({ length: containers.of }, (_, k) => <option key={k} value={k + 1} disabled={!!containers.off?.[k + 1]}>Container {k + 1}{containers.off?.[k + 1] ? ` (${containers.off[k + 1]})` : ''}</option>)}</select></label>}
         {problems.length > 0 && <div className="notice bad" role="alert">{problems.map((p, i) => <p key={i}>{p}</p>)}</div>}
         <div className="actions">
           <button type="button" className="big" onClick={onCancel}>Cancel</button>

@@ -14,6 +14,7 @@ import {
   recordExcursion, startStudy, STATE_CHIPS, STATE_WORDS, type Capacity, type Chamber, type Excursion, type Ongoing, type ProtocolRow, type Studies,
 } from './api-stability.js';
 import { ProtocolEditor } from './ProtocolEditor.js';
+import { SupplierBatchField } from '../samples/SupplierBatch.js';
 import { StudyScreen } from './StudyScreen.js';
 import { ProductEvaluation } from './Evaluation.js';
 import '../designer/designer.css';
@@ -178,6 +179,7 @@ function NewStudy({ onDone, onCancel }: { onDone: (id: number) => void; onCancel
   const [chambers, setChambers] = useState<Chamber[]>([]);
   const [batch, setBatch] = useState('');
   const [cell, setCell] = useState('');
+  const [supplierBatch, setSupplierBatch] = useState('');
   const [place, setPlace] = useState<Record<string, { chamber: string; quantity: string }>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -185,12 +187,14 @@ function NewStudy({ onDone, onCancel }: { onDone: (id: number) => void; onCancel
   useEffect(() => { if (pick) batchesFor(pick).then(setBatches, (e) => setError(plainError(e))); }, [pick]);
   const p = protocols?.find((x) => x.id === pick);
   const byHand = !!batches && batches.link !== 'ok';
+  // A material lot (not a TrueBatch API batch, made here) has a supplier's batch.
+  const ofLot = p?.doc.header.of === 'material' && !!batch.trim() && !batches?.batches.some((b) => b.number === batch && b.api);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!p || !batch.trim()) return setError('Pick the protocol and the batch.');
     setBusy(true);
     try {
-      onDone((await startStudy({ protocolVersionId: p.id, batchNumber: batch.trim(), byHand, ...(cell ? { cell } : {}),
+      onDone((await startStudy({ protocolVersionId: p.id, batchNumber: batch.trim(), byHand, ...(cell ? { cell } : {}), ...(ofLot && supplierBatch.trim() ? { supplierBatch: supplierBatch.trim() } : {}),
         placements: p.doc.conditions.map((c) => ({ condition: c.key, chamberItemId: place[c.key]?.chamber ?? '', quantity: place[c.key]?.quantity ?? '' })) })).id);
     } catch (x) { setError(plainError(x)); setBusy(false); }
   };
@@ -214,6 +218,7 @@ function NewStudy({ onDone, onCancel }: { onDone: (id: number) => void; onCancel
               {batches.batches.map((b) => <option key={b.number} value={b.number}>{b.shown}</option>)}
             </select>
           </label>))}
+        {ofLot && <SupplierBatchField lot={batch} value={supplierBatch} onChange={setSupplierBatch} />}
         {p && p.doc.design.matrix.length > 0 && (
           <label>Matrix cell<select aria-label="Matrix cell" value={cell} onChange={(e) => setCell(e.target.value)}>
             <option value="">(choose)</option>{[...new Set(p.doc.design.matrix.map((m) => m.cell))].map((c) => <option key={c}>{c}</option>)}</select></label>)}

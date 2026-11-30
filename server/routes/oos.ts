@@ -7,7 +7,7 @@ import { parseId, requirePermission } from '../auth.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
 import { loadAnalysis, sampleTestResults } from './analyses.js';
 import { c1WithinLimits } from '../../shared/templates/index.js';
-import { limitFor, limitText, purposeLimits, type SpecDoc } from '../../shared/master/spec.js';
+import { identityContainers, limitFor, limitText, purposeLimits, type SpecDoc } from '../../shared/master/spec.js';
 import { reportedFigure, shownFigure } from '../coa.js';
 import { analysisView, openSteps } from '../../shared/engine/index.js';
 import {
@@ -158,18 +158,44 @@ export async function oosOfAnalysis(q: Sql | Tx, analysisId: number) {
  * LIMS-24: an analysis started as a retest of an OOS (one QA authorised when invalidating the result): it must be of
  * the same sample and cover the OOS's test; the link is an OOS entry. Null when linked, else why not.
  */
-export async function linkRetest(tx: Tx, oosId: number, a: { id: number; analysisNo: string; sampleId: number | null; tests: string[] }, person: number): Promise<string | null> {
+export async function linkRetest(tx: Tx, oosId: number, a: { id: number; analysisNo: string; sampleId: number | null; tests: string[]; container: number | null }, person: number): Promise<string | null> {
   await tx`select pg_advisory_xact_lock(hashtext(${`oos:${oosId}`}))`;
   const l = await loadOos(tx, oosId);
   if (!l) return 'There is no such OOS.';
   if (a.sampleId !== l.o.sampleId) return `A retest of ${l.o.oosNo} is an analysis of sample ${l.o.sampleNo}.`;
   if (!a.tests.includes(l.o.testKey)) return `This method does not do the test ${l.o.result.name} of ${l.o.oosNo}.`;
+  // LIMS-08: the identity of a container is retested on that same container.
+  const original = await originalContainer(tx, l.o.analysisId);
+  if (original !== null && a.container !== original) return `${l.o.oosNo} is the identity of container ${original}: its retest is done on container ${original}.`;
   const no = retestRefusal(l.events);
   if (no) return no;
   const [e] = await tx<{ id: number }[]>`
     insert into oos_events (oos_id, kind, payload, person_id) values (${oosId}, 'retest', ${tx.json({ analysis: a.id, analysisNo: a.analysisNo })}, ${person}) returning id::int`;
   await audit(tx, { actorId: person, action: 'oos.retest', objectType: 'oos', objectId: oosId, new: { event: e!.id, analysis: a.analysisNo } });
   return null;
+}
+
+/** LIMS-08: the container an OOS's own analysis tested (an identity test of a starting material), else null. */
+async function originalContainer(q: Sql | Tx, analysisId: number | null): Promise<number | null> {
+  if (analysisId === null) return null;
+  const [r] = await q<{ container: number | null }[]>`select container from analyses where id = ${analysisId}`;
+  return r?.container ?? null;
+}
+
+/**
+ * LIMS-08, for the retest's Start dialog: when the OOS is of an identity test of a sample identified container by
+ * container, the retest names its container: the OOS's own (prefilled; the others are not offered), or any while the
+ * OOS has none (an outside result). Null when the retest names no container.
+ */
+async function retestContainers(q: Sql | Tx, o: { sampleId: number; analysisId: number | null; purpose: string; spec: SpecDoc; testKey: string }) {
+  const t = o.spec.tests.find((x) => x.key === o.testKey);
+  if (!t?.identity) return null;
+  const [s] = await q<{ containers: number | null }[]>`select containers from samples where id = ${o.sampleId}`;
+  const of = identityContainers(o.spec, o.purpose, s?.containers ?? null);
+  if (!of) return null;
+  const original = await originalContainer(q, o.analysisId);
+  const off = original === null ? {} : Object.fromEntries(Array.from({ length: of }, (_, k) => k + 1).filter((k) => k !== original).map((k) => [k, `the OOS is of container ${original}`]));
+  return { of, choice: 'needed' as const, original, off };
 }
 
 const text = (max = 1000) => z.string().trim().min(1).max(max);
@@ -267,7 +293,7 @@ export function oosRoutes(app: FastifyInstance, sql: Sql) {
       original: (results[l.o.testKey] ?? []).find((r) => (l.o.outsideResultId !== null ? r.outside?.id === l.o.outsideResultId : r.analysisId === l.o.analysisId)) ?? null,
       test: test ? { name: test.name, limit: limitText(test, purposeLimits(l.o.purpose)), method: test.method } : null,
       others, actions: OOS_ACTION_NAMES.filter((a) => refusals[a] === null), refusals, contentHash: oosHash(l),
-      retestRefusal: retestRefusal(l.events), retestMethod: method ?? null,
+      retestRefusal: retestRefusal(l.events), retestMethod: method ?? null, retestContainers: await retestContainers(sql, l.o),
     };
   });
 

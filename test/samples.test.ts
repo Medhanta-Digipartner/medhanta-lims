@@ -376,6 +376,53 @@ describe('an in-process specification is for in-process samples only (e2e 30 Nov
   });
 });
 
+describe("a material lot's supplier's batch (pull, don't type)", () => {
+  const hand = (lot: string, over: object = {}) => as('sampler', 'POST', '/api/samples', { source: 'mms', lotNumber: lot, byHand: true, itemId: '00000000-0000-0000-0000-00000000000a',
+    specVersionId: specs.rm, quantity: '50 g', purpose: 'release', ...over });
+  const known = async (lot: string) => (await as('sampler', 'GET', `/api/supplier-batch?lot=${lot}`)).json().supplierBatch;
+  type WithBatch = { sample: { source: { supplierBatch?: string } }; supplierBatch: { batch: string; from: string | null } | null };
+
+  it('read from MMS where it gives it, kept with the sample; a different one typed is refused', async () => {
+    // MMS's lot_v1 gives the manufacturer's batch number in its last columns.
+    await t.owner.unsafe(`alter table ${S.mms}.lot_v1 add column if not exists supplier_id uuid, add column if not exists manufacturer_id uuid, add column if not exists manufacturer_batch_no text;
+      insert into ${S.mms}.lot_v1 (lot_number, kind, material_master_id, material_code, status, expiry_date, stock, unit, manufacturer_batch_no) values
+        ('RM-L9', 'material', '00000000-0000-0000-0000-00000000000a', 'RM-012', 'quarantine', '2099-01-31', 30, 'kg', 'SUP-L9-2611');`);
+    expect(await known('RM-L9')).toEqual({ batch: 'SUP-L9-2611', from: 'MMS' });
+    const r = await registerLot('RM-L9');
+    expect(r.statusCode, r.body).toBe(200);
+    const d = (await as('sampler', 'GET', `/api/samples/${r.json().id}`)).json() as WithBatch;
+    expect(d.sample.source.supplierBatch).toBe('SUP-L9-2611');
+    expect(d.supplierBatch).toEqual({ batch: 'SUP-L9-2611', from: null });
+    const typed = await registerLot('RM-L9', { purpose: 'retest', supplierBatch: 'SUP-OTHER' });
+    expect(typed.statusCode).toBe(409);
+    expect(typed.json().problems).toEqual(["Lot RM-L9's supplier's batch is SUP-L9-2611 (from MMS), not SUP-OTHER."]);
+  });
+
+  it('MMS not answering: typed once at registration by hand (checked with the sample), then pulled from that sample for the next record of the lot', async () => {
+    await cut(S.mms);
+    try {
+      expect(await known('RM-H9')).toBeNull();
+      const first = await hand('RM-H9', { supplierBatch: 'SUP-H9-0042' });
+      expect(first.statusCode, first.body).toBe(200);
+      const d = (await as('sampler', 'GET', `/api/samples/${first.json().id}`)).json() as WithBatch & { sample: { sampleNo: string } };
+      expect(d.sample.source).toMatchObject({ from: 'hand', link: 'mms', supplierBatch: 'SUP-H9-0042' });
+      expect(d.supplierBatch).toEqual({ batch: 'SUP-H9-0042', from: null });
+      // The next sample of the lot pulls it from the first; a different one typed is refused.
+      expect(await known('RM-H9')).toEqual({ batch: 'SUP-H9-0042', from: `sample ${d.sample.sampleNo}` });
+      const next = await hand('RM-H9', { purpose: 'investigation' });
+      expect(next.statusCode, next.body).toBe(200);
+      expect(((await as('sampler', 'GET', `/api/samples/${next.json().id}`)).json() as WithBatch).sample.source.supplierBatch).toBe('SUP-H9-0042');
+      expect((await hand('RM-H9', { purpose: 'investigation', supplierBatch: 'SUP-X' })).json().problems).toEqual([`Lot RM-H9's supplier's batch is SUP-H9-0042 (from sample ${next.json().sampleNo}), not SUP-X.`]);
+    } finally { await restore(S.mms); }
+  });
+
+  it('a TrueBatch batch, made in the plant, has none', async () => {
+    const r = await as('sampler', 'POST', '/api/samples', { source: 'truebatch', batchNumber: 'B26001', specVersionId: specs.fg, quantity: '10 g', purpose: 'investigation', supplierBatch: 'SUP-1' });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().problems).toEqual(['A TrueBatch batch is made in the plant: it has no supplier\'s batch.']);
+  });
+});
+
 describe('who may do what (LIMS-43)', () => {
   it('LIMS-43 only lims.sample.register registers samples and records entries; lims.view reads them; others neither', async () => {
     const [s] = await t.owner<{ id: number }[]>`select id::int from samples order by id limit 1`;

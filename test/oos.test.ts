@@ -163,8 +163,8 @@ async function sampleOf() {
   return id;
 }
 /** An analysis of the sample (a retest of an OOS when oosId is given): pH recorded and signed; reviewed unless told not. */
-async function analysed(sampleId: number, reading: string, review = true, oosId?: number) {
-  const r = await as('analyst', 'POST', '/api/analyses', { masterVersionId: method.id, sampleId, proof: proofFor('analyst'), ...(oosId ? { oosId } : {}) });
+async function analysed(sampleId: number, reading: string, review = true, oosId?: number, container?: number) {
+  const r = await as('analyst', 'POST', '/api/analyses', { masterVersionId: method.id, sampleId, proof: proofFor('analyst'), ...(oosId ? { oosId } : {}), ...(container ? { container } : {}) });
   expect(r.statusCode, r.body).toBe(200);
   const { id, analysisNo } = r.json() as { id: number; analysisNo: string };
   const step = (action: string, body: object = {}) => as('analyst', 'POST', `/api/analyses/${id}/steps/0.1.0.1/${action}`, body);
@@ -183,7 +183,8 @@ async function analysed(sampleId: number, reading: string, review = true, oosId?
 }
 type Oos = { oos: { id: number; oosNo: string; result: { shown: string; limit: string } }; status: string; actions: string[]; refusals: Record<string, string | null>; contentHash: string;
   plans: { plan: { id: number }; result: { payload: { value: string; pass: boolean } } | null }[]; retests: { authorised: number; analyses: { analysisNo: string; status: string }[] };
-  phase2: { reference: string; typed: boolean; checked: boolean } | null; deviations: { link: string; list: { number: string }[] }; retestRefusal: string | null };
+  phase2: { reference: string; typed: boolean; checked: boolean } | null; deviations: { link: string; list: { number: string }[] }; retestRefusal: string | null;
+  retestContainers: { of: number; choice: string; original: number | null; off: Record<string, string> } | null };
 const oosOf = async (sampleId: number) => ((await as('qcuser', 'GET', `/api/samples/${sampleId}`)).json() as { oos: { id: number; oosNo: string; status: string }[] }).oos;
 const get = async (id: number, who = 'analyst') => (await as(who, 'GET', `/api/oos/${id}`)).json() as Oos;
 const act = async (who: string, id: number, action: string, body: object = {}, signed?: 'reviewed' | 'oos_approved') =>
@@ -226,10 +227,45 @@ describe('OOS on the server', () => {
     expect(rec!.value).toBe('7.4567');
   });
 
+  it('LIMS-08 LIMS-24 the retest of a container\'s identity is done on that container: the Start dialog offers it, the server refuses another', async () => {
+    // A starting material identified container by container: its identity test (here a pH identity, for the test) on each.
+    const MAT2 = '00000000-0000-0000-0000-00000000002d';
+    t.master.materials_.push({ itemId: MAT2, code: 'RM-041', name: 'Demoxine base', version: 1, active: true, category: 'API', unit: 'kg' });
+    const base = spec(method.masterId);
+    const idSpec = await effective('spec', { ...base, header: { ...base.header, itemId: MAT2, code: 'RM-041', name: 'Demoxine base', number: 'SPEC-RM-041' },
+      tests: [{ ...base.tests[0]!, identity: true, trendLimit: undefined }] });
+    const r = await as('sampler', 'POST', '/api/samples', { source: 'mms', lotNumber: `RM-${Math.random().toString(36).slice(2, 8)}`, byHand: true, itemId: MAT2,
+      specVersionId: idSpec.id, quantity: '30 g', purpose: 'release', received: 2, sampled: [1, 2] });
+    expect(r.statusCode, r.body).toBe(200);
+    const sid = (r.json() as { id: number }).id;
+    await ok(as('sampler2', 'POST', `/api/samples/${sid}/check`, {}));
+    await ok(as('sampler', 'POST', `/api/samples/${sid}/receive`, { condition: 'Sealed' }));
+    await analysed(sid, '7.4', true, undefined, 2);
+    const id = (await oosOf(sid))[0]!.id;
+    // A pH OOS of an ordinary sample names no container; this one is of container 2.
+    expect((await get(id)).retestContainers).toEqual({ of: 2, choice: 'needed', original: 2, off: { 1: 'the OOS is of container 2' } });
+    await ok(act('analyst', id, 'checklist', { answers: { ...yes, instrument: { yes: false, comment: 'Calibration buffer expired' } } }));
+    await ok(act('analyst', id, 'conclude-phase1', { labError: true, cause: 'pH meter calibrated with an expired buffer' }));
+    await ok(act('reviewer', id, 'review', {}, 'reviewed'));
+    await ok(act('qalead', id, 'conclude', { outcome: 'invalidated', reason: 'Assignable laboratory cause confirmed: expired buffer', retests: 1 }, 'oos_approved'));
+    const start = (container?: number) => as('analyst', 'POST', '/api/analyses', { masterVersionId: method.id, sampleId: sid, oosId: id, proof: proofFor('analyst'), ...(container ? { container } : {}) });
+    // Without a container, or on another one: refused in words the Start dialog shows; nothing is started.
+    expect((await start()).json().problems).toEqual(['Pick the container this identity test is done on (1 to 2): each container of a starting material is identified.']);
+    const other = await start(1);
+    expect(other.statusCode).toBe(409);
+    expect(other.json().problems).toEqual([`${(await get(id)).oos.oosNo} is the identity of container 2: its retest is done on container 2.`]);
+    expect((await get(id)).retests.analyses).toEqual([]);
+    // On container 2: the retest, linked to the OOS.
+    const re = await analysed(sid, '6.1', true, id, 2);
+    expect((await get(id)).retests).toMatchObject({ authorised: 1, analyses: [{ analysisNo: re.analysisNo, status: 'reviewed' }] });
+  });
+
   it('LIMS-24 LIMS-48 phase I finds a laboratory error; QA invalidates; the original analysis stays, marked invalidated; the authorised retest passes and the sample is approved', async () => {
     const sid = await sampleOf();
     const first = await analysed(sid, '7.4', true);
     const id = (await oosOf(sid))[0]!.id;
+    // Not an identity test: the retest names no container.
+    expect((await get(id)).retestContainers).toBeNull();
     // Phase Ia by the analyst; a re-measurement only as planned (Ib), its result kept as it is.
     expect((await act('analyst', id, 'remeasure', { plan: 1, value: '7.3', reference: 'pH meter printout 12' })).json().problems).toEqual(['A re-measurement is done only as planned in writing before: write the plan first.']);
     expect((await act('analyst', id, 'checklist', { answers: { ...yes, instrument: { yes: false } } })).json().problems).toEqual(['The instrument was fit for use and calibrated: you answered no; say what was found.']);

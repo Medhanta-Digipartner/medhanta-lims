@@ -480,7 +480,7 @@ export function analysisRoutes(app: FastifyInstance, sql: Sql) {
         await sign(tx, { signer, objectType: 'analysis', objectId: row!.id, meaning: 'issued', content, shownHash: contentHash('analysis', row!.id, content) });
         await audit(tx, { actorId: user.id, action: 'analysis.issued', objectType: 'analysis', objectId: row!.id, new: content });
         if (b.data.oosId !== undefined) {
-          const no = await linkRetest(tx, b.data.oosId, { id: row!.id, analysisNo, sampleId: sample?.id ?? null, tests: sample?.tests ?? [] }, user.id);
+          const no = await linkRetest(tx, b.data.oosId, { id: row!.id, analysisNo, sampleId: sample?.id ?? null, tests: sample?.tests ?? [], container: sample ? b.data.container ?? null : null }, user.id);
           if (no) throw new StepError(409, 'not_a_retest', [no]);
         }
         return { id: row!.id, analysisNo };

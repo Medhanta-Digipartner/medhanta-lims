@@ -143,6 +143,31 @@ describe('a TrueBatch API batch is sampled as a material', () => {
     const [s] = await t.owner<{ item: { of: string; itemId: string }; purpose: string; lot_no: string; spec_version_id: number }[]>`
       select item, purpose, lot_no, spec_version_id::int from samples where id = ${(pull.json() as { sampleId: number }).sampleId}`;
     expect(s).toMatchObject({ purpose: 'stability', lot_no: 'TA260006', spec_version_id: specs.api, item: { of: 'material', itemId: API } });
+    // Made in the plant: no supplier's batch, none typed.
+    expect((await as('sampler', 'GET', `/api/stability/studies/${id}`)).json().supplierBatch).toBeNull();
+    expect((await start('TA260006', { supplierBatch: 'SUP-1' })).json().problems).toEqual(["Batch TA260006 is made in the plant: it has no supplier's batch."]);
+  });
+
+  it("a material lot on stability while MMS is not linked: its supplier's batch is pulled from the lot's sample in QLIMS, else typed once", async () => {
+    // The lot's release sample, typed by hand (MMS not linked) with the supplier's batch from the label.
+    const r = await as('sampler', 'POST', '/api/samples', { source: 'mms', lotNumber: 'A26-0077', byHand: true, itemId: API, specVersionId: specs.api, quantity: '50 g', purpose: 'release', received: 1, sampled: [1], supplierBatch: 'SUP-PCM-77' });
+    expect(r.statusCode, r.body).toBe(200);
+    const sampleNo = (r.json() as { sampleNo: string }).sampleNo;
+    expect((await as('sampler', 'GET', '/api/supplier-batch?lot=A26-0077')).json().supplierBatch).toEqual({ batch: 'SUP-PCM-77', from: `sample ${sampleNo}` });
+    const start = (batchNumber: string, over: object = {}) => as('sampler', 'POST', '/api/stability/studies', { protocolVersionId: specs.protocol, batchNumber, byHand: true,
+      placements: [{ condition: 'lt', chamberItemId: 'eq-ch1', quantity: '10' }], ...over });
+    // Nothing typed: pulled from the sample; the study and its pulls keep it.
+    const ok = await start('A26-0077');
+    expect(ok.statusCode, ok.body).toBe(200);
+    const id = (ok.json() as { id: number }).id;
+    expect((await as('sampler', 'GET', `/api/stability/studies/${id}`)).json().supplierBatch).toEqual({ batch: 'SUP-PCM-77', from: null });
+    expect((await start('A26-0077', { supplierBatch: 'SUP-OTHER' })).json().problems).toEqual([`Lot A26-0077's supplier's batch is SUP-PCM-77 (from study ${(ok.json() as { studyNo: string }).studyNo}), not SUP-OTHER.`]);
+    // A lot QLIMS has no record of: typed once, kept.
+    expect((await as('sampler', 'GET', '/api/supplier-batch?lot=A26-0078')).json().supplierBatch).toBeNull();
+    const typed = await start('A26-0078', { supplierBatch: 'SUP-PCM-78' });
+    expect(typed.statusCode, typed.body).toBe(200);
+    const [st] = await t.owner<{ source: { from: string; supplierBatch?: string } }[]>`select source from stability_studies where id = ${(typed.json() as { id: number }).id}`;
+    expect(st!.source).toMatchObject({ from: 'hand', link: 'mms', supplierBatch: 'SUP-PCM-78' });
   });
 });
 

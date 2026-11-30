@@ -136,6 +136,45 @@ const decisionContent = (s: SampleRow, events: EventRow[], tests: ReturnType<typ
 const decisionHash = (s: SampleRow, events: EventRow[], tests: ReturnType<typeof testStates>) => contentHash('sample_decision', s.id, decisionContent(s, events, tests));
 
 const text = (max = 200) => z.string().trim().min(1).max(max);
+/**
+ * The supplier's batch (the manufacturer's batch number) of a material lot, pulled, never typed when it can be: from MMS
+ * while it answers and gives it, else from the latest sample or stability study of the lot in QLIMS that recorded it
+ * (typed or read at its registration). Null when neither has it (then it may be typed, once, at registration).
+ */
+export async function supplierBatchFor(app: FastifyInstance, q: Sql | Tx, lotNo: string): Promise<{ batch: string; from: string } | null> {
+  const r = await app.links.mms.supplier(lotNo);
+  if (r.state === 'ok' && r.value?.manufacturerBatchNo) return { batch: r.value.manufacturerBatchNo, from: 'MMS' };
+  const [x] = await q<{ batch: string; from: string }[]>`
+    select batch, "from" from (
+      select s.source->>'supplierBatch' as batch, 'sample ' || s.sample_no as "from", s.registered_at as at from samples s
+      where s.lot_no = ${lotNo} and s.item->>'of' = 'material' and s.source->>'supplierBatch' is not null
+      union all
+      select t.source->>'supplierBatch', 'study ' || t.study_no, t.created_at from stability_studies t
+      where t.lot_no = ${lotNo} and t.item->>'of' = 'material' and t.source->>'supplierBatch' is not null) x
+    order by at desc limit 1`;
+  return x ?? null;
+}
+
+/**
+ * The supplier's batch a new sample or study of a material lot records: the pulled one, or the one typed when none can
+ * be pulled. A typed batch that differs from the pulled one is refused (the record would then say two things).
+ */
+export async function supplierBatchToRecord(app: FastifyInstance, q: Sql | Tx, lotNo: string, typed: string | undefined): Promise<string | undefined> {
+  const pulled = await supplierBatchFor(app, q, lotNo);
+  if (pulled && typed && pulled.batch !== typed) throw new SupplierBatchError(`Lot ${lotNo}'s supplier's batch is ${pulled.batch} (from ${pulled.from}), not ${typed}.`);
+  return pulled?.batch ?? typed;
+}
+export class SupplierBatchError extends Error {}
+
+/** Whether a sample or study is of an MMS lot (read from MMS, or typed by hand for it): a lot with a supplier's batch. */
+const ofMmsLot = (source: Source) => source.from === 'mms' || (source.from === 'hand' && source.link === 'mms');
+/** The supplier's batch a sample or study shows: the one it recorded, else the one known now (an older record). */
+export async function shownSupplierBatch(app: FastifyInstance, q: Sql | Tx, r: { lotNo: string; item: { of: string }; source: Source }): Promise<{ batch: string; from: string | null } | null> {
+  if (r.item.of !== 'material' || !ofMmsLot(r.source)) return null;
+  if (r.source.supplierBatch) return { batch: r.source.supplierBatch, from: null };
+  return supplierBatchFor(app, q, r.lotNo);
+}
+
 const registerBody = z.object({
   source: z.enum(['mms', 'truebatch']),
   // The lot (MMS) or batch (TrueBatch) number.
@@ -152,6 +191,8 @@ const registerBody = z.object({
   // LIMS-05: where the specification names a sampling plan: the containers received and the numbers of those sampled.
   received: z.number().int().min(1).max(100000).optional(),
   sampled: z.array(z.number().int()).max(100000).optional(),
+  // A material lot's supplier's batch, typed only when neither MMS nor an earlier record of the lot gives it.
+  supplierBatch: text(60).optional(),
   // A monitoring sample is taken from its plan (server/routes/em.ts), not registered.
   purpose: z.enum(SAMPLE_PURPOSES).default('release').refine((p) => p !== 'monitoring', 'an EM or water sample is taken from its monitoring plan')
     .refine((p) => p !== 'in_process', 'an in-process sample is made by picking its TrueBatch lab request'),
@@ -277,6 +318,14 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
     return (await effectiveSpecs(sql, of, of === 'material' ? item.itemId : item.code)).map(({ header, ...x }) => ({ ...x, number: header.number, type: header.type, market: header.market ?? null, sampling: header.sampling ?? null }));
   });
 
+  // A material lot's supplier's batch, for the Register and New study dialogs: pulled (MMS, or an earlier sample or
+  // study of the lot), or null (then it may be typed).
+  app.get<{ Querystring: { lot?: string } }>('/api/supplier-batch', register, async (req, reply) => {
+    const lot = String(req.query.lot ?? '').trim();
+    if (!lot || lot.length > 60) return reply.code(400).send({ error: 'invalid' });
+    return { supplierBatch: await supplierBatchFor(app, sql, lot) };
+  });
+
   // Register a sample (LIMS-05): from a lot or batch waiting now, or by hand while its link is absent or down.
   app.post('/api/samples', register, async (req, reply) => {
     const parsed = registerBody.safeParse(req.body);
@@ -327,6 +376,14 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
           source = { from: 'truebatch', asOf: t.dataAsOf, shown: batchShown(t) };
         }
       }
+      // A material lot (not a TrueBatch API batch, made here): its supplier's batch, pulled where it can be.
+      if (b.source === 'mms') {
+        const supplierBatch = await supplierBatchToRecord(app, sql, lotNo, b.supplierBatch).catch((e) => {
+          if (e instanceof SupplierBatchError) throw new SampleError(409, 'supplier_batch', [e.message]);
+          throw e;
+        });
+        if (supplierBatch) source = { ...source, supplierBatch };
+      } else if (b.supplierBatch) throw new SampleError(400, 'invalid', [`A TrueBatch batch is made in the plant: it has no supplier's batch.`]);
       return await sql.begin(async (tx) => {
         // One registration of a lot or batch at a time.
         await tx`select pg_advisory_xact_lock(hashtext(${`sample:${of}:${lotNo}`}))`;
@@ -409,7 +466,7 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
     const may = user.permissions.includes('lims.sample.register');
     const refusals = Object.fromEntries(SAMPLE_ACTION_NAMES.map((a) => [a, may ? sampleRefusal(a, facts(l.s), l.events, user.id) : 'You do not have the right to record sample entries.']));
     return {
-      sample: l.s, status: sampleStatus(facts(l.s), l.events), events: l.events,
+      sample: l.s, status: sampleStatus(facts(l.s), l.events), events: l.events, supplierBatch: await shownSupplierBatch(app, sql, l.s),
       spec: v ? { id: v.id, masterId: v.masterId, versionNo: v.versionNo, state: v.state, header: v.doc.header,
         // Each test with whether it applies to this sample's purpose, and its analyses with their results (LIMS-11).
         tests: v.doc.tests.map((t) => ({ ...t, applies: testApplies(t, l.s.purpose, sampleOnly(v.doc, l.s)),

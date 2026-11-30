@@ -18,6 +18,7 @@ const reportWord = (purpose: string, of: string) => { const n = reportName(purpo
 import { ReservePanel } from './Reserve.js';
 import { DECISION_CHIP, DECISION_LABEL, PURPOSE_LABEL, STATUS_CHIP, STATUS_LABEL, answerOot, coaLink, decide, getSample, labelsLink, recordReduced, sampleEntry, type ReducedBasis, type SampleDetail, type SampleEntry } from './api-samples.js';
 import { FormsPanel, OutsideDialog, OutsideLine } from './Paper.js';
+import { supplierBatchWords } from './SupplierBatch.js';
 import { SAMPLING_DETAILS, containerChoice } from '../../../shared/master/spec.js';
 import { plantDate } from '../../../shared/plant-time.js';
 
@@ -68,6 +69,7 @@ export function SampleScreen({ me, id, onBack, onOpenReserve, backTo = 'Samples'
         <dl className="details">
           <dt>{LOT_WORD[s.item.of]}</dt><dd>{s.lotNo}</dd>
           <dt>Source</dt><dd>{sourceWords(s.source)}</dd>
+          {d.supplierBatch && <><dt>Supplier's batch</dt><dd>{supplierBatchWords(d.supplierBatch)}</dd></>}
           {s.request && <><dt>In-process request</dt><dd>{s.request.requestId}: {[s.request.stageTitle, s.request.stepTitle].filter(Boolean).join(' › ')} · {s.request.tests.map((t) => t.label).join(', ')}</dd></>}
           <dt>Quantity</dt><dd>{s.quantity}{s.containers ? ` from ${s.containers} container${s.containers === 1 ? '' : 's'}` : ''}</dd>
           <dt>Purpose</dt><dd>{PURPOSE_LABEL[s.purpose]}</dd>
@@ -210,9 +212,9 @@ function Tests({ d, me, reload }: { d: SampleDetail; me: Me; reload: () => Promi
         const choice = containerChoice(d.spec!, starting.masterId, d.sample.purpose, n);
         // The containers whose identity analysis by this method is still open: not offered again.
         const open = Object.fromEntries(d.spec!.tests.filter((t) => t.identity && t.method.masterId === starting.masterId).flatMap((t) => t.analyses)
-          .filter((a) => !a.outside && a.container && (a.status === 'in progress' || a.status === 'complete')).map((a) => [a.container!, a.analysisNo]));
+          .filter((a) => !a.outside && a.container && (a.status === 'in progress' || a.status === 'complete')).map((a) => [a.container!, `${a.analysisNo} is open`]));
         return <IssueDialog row={{ id: starting.versionId, versionNo: starting.versionNo, header: { code: starting.code, name: starting.name } }} sampleId={d.sample.id} sampleNo={d.sample.sampleNo}
-          {...(choice && n ? { container: container && !open[container] ? container : undefined, containers: { of: n, choice, open } } : {})} onCancel={() => setStarting(null)} />;
+          {...(choice && n ? { container: container && !open[container] ? container : undefined, containers: { of: n, choice, off: open } } : {})} onCancel={() => setStarting(null)} />;
       })()}
       {outside && <OutsideDialog d={d} onCancel={() => setOutside(false)} onDone={() => { setOutside(false); void reload(); }} />}
       {certificate && d.reducedTesting?.recorded && <OutsideDialog d={d} certificate={d.reducedTesting.recorded.payload} onCancel={() => setCertificate(false)} onDone={() => { setCertificate(false); void reload(); }} />}

@@ -24,6 +24,8 @@ export interface OosDetail {
   others: { id: number; sampleNo: string; lotNo: string; purpose: string; registeredAt: string; decision: string | null }[];
   actions: OosAction[]; refusals: Record<OosAction, string | null>; contentHash: string; retestRefusal: string | null;
   retestMethod: { id: number; versionNo: number; code: string; name: string } | null;
+  // LIMS-08: the retest of a container's identity names its container (the OOS's own, prefilled; off: those not offered).
+  retestContainers: { of: number; choice: 'needed'; original: number | null; off: Record<number, string> } | null;
 }
 
 export const listOos = () => api<OosListRow[]>('GET', '/api/oos');

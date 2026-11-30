@@ -294,6 +294,7 @@ function RetestButton({ d, me }: { d: OosDetail; me: Me }) {
   return (<>
     <button className="primary" onClick={() => setOpen(true)}>Start the retest ({m.code})</button>
     {open && <IssueDialog row={{ id: m.id, versionNo: m.versionNo, header: { code: m.code, name: m.name } }} sampleId={d.oos.sampleId} sampleNo={d.oos.sampleNo}
-      oos={{ id: d.oos.id, oosNo: d.oos.oosNo }} onCancel={() => setOpen(false)} />}
+      oos={{ id: d.oos.id, oosNo: d.oos.oosNo }} onCancel={() => setOpen(false)}
+      {...(d.retestContainers ? { containers: d.retestContainers, ...(d.retestContainers.original ? { container: d.retestContainers.original } : {}) } : {})} />}
   </>);
 }

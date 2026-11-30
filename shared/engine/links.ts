@@ -28,8 +28,11 @@ export const PROVIDER_NAME: Record<Provider, string> = { deviations: 'DIVE', qms
  * this product's own lab inventory (a standard's potency, a VS factor: shared/engine/items.ts), never typed; or taken
  * from an approved monitoring plan (a room of master data or a water system, shared/master/monitoring.ts).
  */
-export type Source = { from: 'hand'; link: HandLink; state: 'absent' | 'down' }
-  | { from: Provider | 'inventory' | 'instrument' | 'cds' | 'plan'; asOf: string | null; shown: string; capture?: Captured; cds?: Imported };
+export type Source = ({ from: 'hand'; link: HandLink; state: 'absent' | 'down' }
+  | { from: Provider | 'inventory' | 'instrument' | 'cds' | 'plan'; asOf: string | null; shown: string; capture?: Captured; cds?: Imported })
+  // A material lot's supplier's batch (the manufacturer's batch number), as it was when the sample or study was made:
+  // read from MMS, else from an earlier sample or study of the lot, else typed (server/routes/samples.ts supplierBatchFor).
+  & { supplierBatch?: string };
 /**
  * Read from an instrument over its serial port (LIMS-32, shared/capture/serial.ts): the machine, the protocol, the raw
  * lines it sent (the server parsed them itself) and when the browser read them.

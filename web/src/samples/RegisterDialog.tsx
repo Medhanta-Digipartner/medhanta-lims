@@ -11,6 +11,7 @@ import { SAMPLE_PURPOSES, type SamplePurpose } from '../../../shared/engine/samp
 import { plainSource, plantText } from '../../../shared/plant-time.js';
 import { SAMPLING_DETAILS, STARTING_MATERIALS, inProcessSpecRefusal, sampledProblem } from '../../../shared/master/spec.js';
 import { l19SamplingPlan } from '../../../shared/templates/index.js';
+import { SupplierBatchField } from './SupplierBatch.js';
 import { PURPOSE_LABEL, registerSample, specsFor, type From, type SampleRequest, type SpecChoice } from './api-samples.js';
 
 // Whether a specification may be picked for a sample of this purpose, the first that may (the default), and why none.
@@ -28,6 +29,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
   const [specs, setSpecs] = useState<SpecChoice[] | null>(hand ? null : (from as SampleRequest).specs);
   const [specId, setSpecId] = useState<number | null>(hand ? null : firstFor((from as SampleRequest).specs, initial));
   const [quantity, setQuantity] = useState('');
+  const [supplierBatch, setSupplierBatch] = useState('');
   const [containers, setContainers] = useState('');
   // LIMS-05: the specification's sampling plan: containers received → containers to sample; the numbers sampled.
   const [received, setReceived] = useState('');
@@ -67,7 +69,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
     setBusy(true);
     try {
       const r = await registerSample({ source, ...(source === 'mms' ? { lotNumber: lotNo.trim() } : { batchNumber: lotNo.trim() }),
-        ...(hand ? { byHand: true, itemOf: item!.of, itemId: item!.id } : {}), specVersionId: spec.id, quantity: quantity.trim(), ...(planned ? { received: N, sampled: numbers } : n ? { containers: n } : {}), purpose });
+        ...(hand ? { byHand: true, itemOf: item!.of, itemId: item!.id } : {}), specVersionId: spec.id, quantity: quantity.trim(), ...(hand && source === 'mms' && supplierBatch.trim() ? { supplierBatch: supplierBatch.trim() } : {}), ...(planned ? { received: N, sampled: numbers } : n ? { containers: n } : {}), purpose });
       onDone(r.id);
     } catch (err) { setError(plainError(err)); setBusy(false); }
   };
@@ -88,6 +90,7 @@ export function RegisterDialog({ from, onDone, onCancel, purpose: initial = 'rel
           <p className="notice">{PROVIDER_NAME[source]} is not reachable now. Type the {what} number from its label and pick what it is; the sample is marked
             “typed by hand” and a second person checks it before it is received.</p>
           <label>{what === 'lot' ? 'Lot number' : 'Batch number'}<input aria-label={what === 'lot' ? 'Lot number' : 'Batch number'} value={lotNo} onChange={(e) => setLotNo(e.target.value)} /></label>
+          {source === 'mms' && <SupplierBatchField lot={lotNo} value={supplierBatch} onChange={setSupplierBatch} />}
           {item ? (
             <p><b>{item.code}</b> {item.name} <button type="button" className="link dark" onClick={() => { setItem(null); setSpecs(null); setSpecId(null); }}>Change</button></p>
           ) : md && <Picker label={source === 'mms' ? 'Material' : 'Product or API'} items={items} onPick={picked} />}

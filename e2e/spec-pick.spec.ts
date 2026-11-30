@@ -21,7 +21,9 @@ async function person(browser: Browser, username: string) {
     expect(r.ok(), `${url}: ${await r.text()}`).toBe(true);
     return r.json() as Promise<{ id: number; masterId: number }>;
   };
-  return { ctx, page, post };
+  const proof = async (meaning: string) => /"signProof":"([^"]+)"/.exec(await (await page.request.get(`/sign?meanings=${meaning}`)).text())![1]!;
+  const get = async <T>(url: string) => (await page.request.get(url)).json() as Promise<T>;
+  return { ctx, page, post, proof, get };
 }
 async function effective(...ids: number[]) {
   const owner = connect(TEST_DATABASE_URL, { searchPath: E2E_SCHEMA });
@@ -134,5 +136,72 @@ test('LIMS-08 the Start dialog of an identity test asks for the container before
   // The pH method does no identity test: no container asked.
   await tests.getByRole('button', { name: /^Start QC-M-098/ }).click();
   await expect(start.getByLabel('Container')).toHaveCount(0);
+  await lab.ctx.close();
+});
+
+test('LIMS-08 LIMS-24 the retest of a container\'s identity is started on that container, picked in the Start dialog; the supplier\'s batch is shown', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const iss = await person(browser, 'iss1');
+  const doc = small([{ name: 'Measurement', steps: [{ key: 'ph', settings: { what: 'Identification by IR (retest journey)', unit: '', limit: { spec: 'limit' } } }] }]);
+  doc.header = { code: 'QC-M-099', name: 'Identification by IR (retest journey)', technique: 'Other', reference: 'In-house method QC-M-099' };
+  const ir = await iss.post('/api/masters', { kind: 'method', doc });
+  const spec = await iss.post('/api/masters', { kind: 'spec', doc: {
+    header: { of: 'material', itemId: E2E_IDENT_ID, code: '', name: '', type: 'Active substance', number: 'SPEC-API-078', pharmacopoeia: 'In-house', sampling: { plan: 'every container' } },
+    tests: [{ key: 'ir', name: 'Identification (IR)', method: { masterId: ir.masterId, code: 'QC-M-099', name: 'IR' }, result: 's0/ph/readingCheck', limitType: 'range',
+      limit: { low: '95.0', high: '100.0', unit: '' }, identity: true }] } });
+  await effective(ir.id, spec.id);
+  await iss.ctx.close();
+  const smp = await person(browser, 'smp1');
+  const sample = await smp.post('/api/samples', { source: 'mms', lotNumber: 'RM-ID2', specVersionId: spec.id, quantity: '55 g', received: 2, sampled: [1, 2], purpose: 'release' });
+  await smp.post(`/api/samples/${sample.id}/receive`, { condition: 'Amber glass bottle, sealed' });
+  await smp.ctx.close();
+
+  // Container 2's identity is out of its limit: the OOS opens; phase I finds a laboratory error; QA invalidates it.
+  const lab = await person(browser, 'lab1');
+  const first = await lab.post('/api/analyses', { masterVersionId: ir.id, sampleId: sample.id, container: 2, proof: await lab.proof('issued') });
+  const step = (action: string, body: object = {}) => lab.post(`/api/analyses/${first.id}/steps/0.1.0.1/${action}`, body);
+  await step('start');
+  await step('record', { values: { reading: '90.0' } });
+  await step('note', { text: 'Match below the limit: OOS' });
+  await step('done', { proof: await lab.proof('performed'), contentHash: (await lab.get<{ steps: { contentHash: string }[] }>(`/api/analyses/${first.id}`)).steps[0]!.contentHash });
+  const oosId = (await lab.get<{ oos: { id: number }[] }>(`/api/samples/${sample.id}`)).oos[0]!.id;
+  const yes = Object.fromEntries((await lab.get<{ checklist: [string][] }>(`/api/oos/${oosId}`)).checklist.map(([k]) => [k, { yes: true }]));
+  await lab.post(`/api/oos/${oosId}/checklist`, { answers: { ...yes, instrument: { yes: false, comment: 'IR not calibrated with polystyrene that day' } } });
+  await lab.post(`/api/oos/${oosId}/conclude-phase1`, { labError: true, cause: 'IR not calibrated' });
+  for (const [who, action, meaning, body] of [['rev1', 'review', 'reviewed', {}], ['qaoos1', 'conclude', 'oos_approved', { outcome: 'invalidated', reason: 'Assignable laboratory cause confirmed', retests: 1 }]] as const) {
+    const p = await person(browser, who);
+    await p.post(`/api/oos/${oosId}/${action}`, { ...body, proof: await p.proof(meaning), contentHash: (await p.get<{ contentHash: string }>(`/api/oos/${oosId}`)).contentHash });
+    await p.ctx.close();
+  }
+
+  // The retest from the OOS: the container is the OOS's own (container 2), prefilled; container 1 is not offered.
+  const page = lab.page;
+  await page.goto(`/#/oos/${oosId}`);
+  await page.getByRole('region', { name: 'Retests' }).getByRole('button', { name: /Start the retest/ }).click();
+  const start = page.getByRole('dialog', { name: 'Start an analysis' });
+  const container = start.getByLabel('Container');
+  await expect(container.locator('option')).toHaveText(['— pick the container', 'Container 1 (the OOS is of container 2)', 'Container 2']);
+  await expect(container).toHaveValue('2');
+  await expect(container.locator('option', { hasText: 'Container 1' })).toBeDisabled();
+  await expect(start).toContainText('identity of container 2');
+  // A refusal by the server shows in this dialog.
+  await page.route('**/api/analyses', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'not_a_retest', problems: ['QA authorised 1 retest: 1 started.'] }) })
+    : route.continue());
+  await start.getByRole('button', { name: 'Next: sign' }).click();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Sign', exact: true }).click();
+  await expect(start.getByRole('alert')).toHaveText('QA authorised 1 retest: 1 started.');
+  await page.unroute('**/api/analyses');
+  await start.getByRole('button', { name: 'Next: sign' }).click();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Sign', exact: true }).click();
+  await page.waitForURL(/#\/analysis\/\d+$/);
+  const retest = Number(/#\/analysis\/(\d+)$/.exec(page.url())![1]);
+  expect((await lab.get<{ analysis: { container: number } }>(`/api/analyses/${retest}`)).analysis.container).toBe(2);
+
+  // The sample shows the lot's supplier's batch, read from MMS when it was registered.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Samples', exact: true }).click();
+  await page.getByRole('table', { name: 'Samples' }).getByRole('row', { name: /RM-ID2/ }).click();
+  await expect(page.getByRole('region', { name: 'The sample' })).toContainText("Supplier's batchSUP-077-2611");
   await lab.ctx.close();
 });
