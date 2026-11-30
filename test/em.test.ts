@@ -395,6 +395,12 @@ describe('EM and water on the server', () => {
     // QC approves it (within its limit): only the TOC result is needed.
     const d = (await as('qcman', 'GET', `/api/samples/${id}`)).json();
     expect(d.approvalProblems).toEqual([]);
+    // Loop round 1 (30 Nov 2026): a monitoring sample's result report takes no CoA number.
+    const ap = await as('qcman', 'POST', `/api/samples/${id}/approve`, { proof: proofFor('qcman'), contentHash: d.decisionHash });
+    expect(ap.statusCode, ap.body).toBe(200);
+    expect(ap.json().coaNo).toBeUndefined();
+    const [c] = await t.owner.unsafe(`select coa_number from ${t.schema}_report.coa_v1 where sample_number = $1`, [s.sample.sampleNo]);
+    expect(c).toEqual({ coa_number: null });
   });
 
   it('LIMS-36 a particle counter\'s daily report is imported with its SHA-256; its alarms are excursions a second person confirms; the same file twice, an unknown room or per ft³ are refused', async () => {

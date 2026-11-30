@@ -260,7 +260,7 @@ function Decision({ d, me, reload }: { d: SampleDetail; me: Me; reload: () => Pr
       <div className="panel-head"><h2>QC decision</h2>{d.decision === 'approved' && <a className="button" href={coaLink(d.sample.id)} download>{reportName(d.sample.purpose, d.sample.item.of)} (PDF)</a>}</div>
       {decided && (
         <p className={decided.kind === 'approved' ? 'all-good' : 'notice bad'}><span aria-hidden="true">{decided.kind === 'approved' ? '✓' : '✕'}</span>
-          {decided.kind === 'approved' ? `Approved, ${reportWord(d.sample.purpose, d.sample.item.of)} ${decided.payload.coaNo}` : `Rejected: ${decided.payload.reason}`} · {decided.signature?.printedName ?? decided.personName}, {plantTime(decided.signature?.signedAt ?? decided.at)}</p>
+          {decided.kind === 'approved' ? `Approved, ${reportWord(d.sample.purpose, d.sample.item.of)} ${decided.payload.coaNo ?? `of sample ${d.sample.sampleNo}`}` : `Rejected: ${decided.payload.reason}`} · {decided.signature?.printedName ?? decided.personName}, {plantTime(decided.signature?.signedAt ?? decided.at)}</p>
       )}
       <OosBlocks d={d} reload={reload} />
       {decided ? null : !may ? <p className="muted">QC decides when every test has a reviewed result.</p> : (<>

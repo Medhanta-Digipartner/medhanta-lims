@@ -592,7 +592,9 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
               insert into ipr_counters (year, last_no) values (extract(year from now() at time zone ${PLANT_TZ})::int, 1)
               on conflict (year) do update set last_no = ipr_counters.last_no + 1 returning last_no as n, right(year::text, 2) as yy`;
             coaNo = `IPR${c!.yy}${String(c!.n).padStart(5, '0')}`;
-          } else if (decision === 'approve') {
+          } else if (decision === 'approve' && l.s.purpose !== 'monitoring') {
+            // Loop round 1 (30 Nov 2026): an EM or water sample is not a product or material: its result report takes no
+            // CoA number (it is named by its sample number).
             const [c] = await tx<{ n: number; yy: string }[]>`
               insert into coa_counters (year, last_no) values (extract(year from now() at time zone ${PLANT_TZ})::int, 1)
               on conflict (year) do update set last_no = coa_counters.last_no + 1 returning last_no as n, right(year::text, 2) as yy`;

@@ -66,7 +66,8 @@ export function coaDoc(c: CoaInput, by: string, printedAt = new Date(), demo = f
   const title = reportName(s.purpose, s.item.of);
   const req = (s as { request?: { requestId: string; stageTitle: string | null; stepTitle: string | null } | null }).request;
   const content: Content[] = [
-    { text: runs(`${title} ${p.coaNo ?? ''}`), fontSize: 16, bold: true },
+    // Loop round 1 (30 Nov 2026): an EM or water result report has no CoA number; it is named by its sample.
+    { text: runs(`${title} ${p.coaNo ?? `of sample ${s.sampleNo}`}`), fontSize: 16, bold: true },
     ...(req ? [small(`Request ${req.requestId}: ${[req.stageTitle, req.stepTitle].filter(Boolean).join(' › ')}`, { margin: [0, 2, 0, 0] })] : []),
     { text: runs(`${s.item.code} · ${s.item.name}`), fontSize: 11, margin: [0, 2, 0, 8] },
     { table: { widths: [95, '*', 95, '*'], body: [
@@ -89,5 +90,5 @@ export function coaDoc(c: CoaInput, by: string, printedAt = new Date(), demo = f
     { text: 'Decision', bold: true, fontSize: 11, margin: [0, 12, 0, 4] },
     small(`APPROVED by ${c.decision.signature?.printedName ?? c.decision.personName}, ${plant(c.decision.signature?.signedAt ?? c.decision.at)} (e-signature, meaning "QC approved")`, { fontSize: 10, bold: true }),
   ];
-  return pageFrame(`Medhanta QLIMS · ${title} ${p.coaNo ?? ''} · ${s.item.code} ${s.lotNo}`, by, content, printedAt, demo);
+  return pageFrame(`Medhanta QLIMS · ${title} ${p.coaNo ?? s.sampleNo} · ${s.item.code} ${s.lotNo}`, by, content, printedAt, demo);
 }
