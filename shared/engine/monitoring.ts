@@ -201,3 +201,15 @@ export function parseReport(kind: ReportKind, text: string): Parsed {
 export const rowWords = (kind: ReportKind, r: ReportRow) => (kind === 'particle'
   ? `${r.where} ${r.channel} µm: ${r.values.count} per m³ (max ${r.values.max} per m³)`
   : `${r.where}: TOC ${r.values.toc} ppb, conductivity ${r.values.conductivity} µS/cm`);
+
+/**
+ * Loop round 5 (1 Dec 2026, TI260034: EM samples of RM-207 and RM-208 were booked to a batch that never used them, and
+ * the batch's release listed them): a per-batch sampling is of a room the batch used, as TrueBatch records it
+ * (equipment_use_v1); another room is refused. The rooms not readable (the view not given, the link down, or the batch
+ * typed by hand): taken, with a warning kept on the sample.
+ */
+export function batchRoomCheck(batchNo: string, room: string, used: { state: 'ok'; value: readonly string[] } | { state: 'absent' | 'down' }): { refuse?: string; warning?: string } {
+  if (used.state !== 'ok') return { warning: `The rooms of batch ${batchNo} could not be read from TrueBatch: check that the batch uses ${room}.` };
+  if (used.value.some((r) => r.toLowerCase() === room.toLowerCase())) return {};
+  return { refuse: `Batch ${batchNo} has not used ${room} (TrueBatch records ${used.value.length ? used.value.join(', ') : 'no room yet'}): a per-batch EM sample is of a room the batch uses. Take the point of the batch's room, or wait until TrueBatch records the room (its line clearance).` };
+}

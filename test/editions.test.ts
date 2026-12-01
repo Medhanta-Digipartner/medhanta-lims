@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { call, freshApp, login, seedUser, TEST_DATABASE_URL, type TestApp } from './helpers.js';
+import { batchRoomCheck } from '../shared/engine/monitoring.js';
 import { c1WithinLimits, Dec } from '../shared/templates/index.js';
 import { convert, findUnit, unit, whyNot } from '../shared/templates/units.js';
 
@@ -64,5 +65,24 @@ describe('the batches of every TrueBatch production edition', () => {
     const r = await call(t.app, cookies.sampler!, 'GET', '/api/sample-requests');
     expect(r.json().requests.map((x: { lotNo: string; shown: string }) => [x.lotNo, x.shown.split(':')[0]])).toEqual([['TB26001', 'TrueBatch Tablets batch TB26001'], ['TL260004', 'TrueBatch Oral Liquids batch TL260004'],
       ['TLP260004', 'TrueBatch Oral Liquids Packing batch TLP260004']]);
+  });
+});
+
+// Loop round 5 (1 Dec 2026, TI260034): the rooms a batch used, read from its edition's equipment_use_v1, so a per-batch
+// EM sampling of a room the batch never used is refused; the rooms not readable: taken with a warning.
+describe('the rooms a batch used (per-batch EM)', () => {
+  it('read from the edition that has the batch; an edition without the view answers down', async () => {
+    await t.owner.unsafe(`create table ${S.lq}.equipment_use_v1 (batch_number text, equipment_code text, equipment_type text, room_code text, step text);
+      insert into ${S.lq}.equipment_use_v1 values ('TL260004', 'EQ-MIX-01', 'Mixer', 'RM-219', 'mix/m'), ('TL260004', 'RM-219', null, 'RM-219', 'mix/lc'), ('TL260009', 'EQ-F-01', 'Filler', 'RM-207', 'fill/f');
+      grant select on ${S.lq}.equipment_use_v1 to lims_app;`);
+    expect(await t.app.links.truebatch.rooms('truebatch_liquids', 'TL260004')).toEqual({ state: 'ok', value: ['RM-219'] });
+    expect((await t.app.links.truebatch.rooms('truebatch', 'TB26001')).state).toBe('down');
+  });
+
+  it('a room the batch did not use is refused; not readable: a warning', () => {
+    expect(batchRoomCheck('TI260034', 'RM-219', { state: 'ok', value: ['RM-206', 'RM-219'] })).toEqual({});
+    expect(batchRoomCheck('TI260034', 'RM-207', { state: 'ok', value: ['RM-206', 'RM-219'] }).refuse)
+      .toBe('Batch TI260034 has not used RM-207 (TrueBatch records RM-206, RM-219): a per-batch EM sample is of a room the batch uses. Take the point of the batch\'s room, or wait until TrueBatch records the room (its line clearance).');
+    expect(batchRoomCheck('TI260034', 'RM-207', { state: 'down' })).toEqual({ warning: 'The rooms of batch TI260034 could not be read from TrueBatch: check that the batch uses RM-207.' });
   });
 });

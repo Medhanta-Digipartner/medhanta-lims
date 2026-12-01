@@ -127,7 +127,7 @@ function TakeDialog({ row, onDone, onCancel }: { row: Due['perBatch'][number] & 
     try {
       const r = await take({ planVersionId: row.planVersionId, point: row.point, sampling: row.sampling, ...(shift ? { shift: Number(shift) } : {}), ...(batch.trim() ? { batch: batch.trim() } : {}),
         ...(person.trim() ? { person: person.trim() } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) });
-      onDone(`${r.sampleNo}${r.byHand ? ' (batch typed by hand: a second person checks the sample)' : ''}`);
+      onDone(`${r.sampleNo}${r.byHand ? ' (batch typed by hand: a second person checks the sample)' : ''}${r.warning ? `. ${r.warning}` : ''}`);
     } catch (x) { const m = plainError(x); setError(m); if (/give the reason/.test(m)) setNeedReason(true); }
   };
   return (

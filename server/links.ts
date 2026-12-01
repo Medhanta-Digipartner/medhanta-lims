@@ -291,6 +291,11 @@ export const truebatchClient = (links: Link | EditionLink[]) => {
         order by product_code, batch_number limit 2000`).map((x) => batchOf(x, ed)));
       return r.state === 'ok' ? { ...r, value: r.value.sort((a, b) => (a.productCode ?? '').localeCompare(b.productCode ?? '') || a.batchNumber.localeCompare(b.batchNumber)) } : r;
     },
+    // Loop round 5 (1 Dec 2026, TI260034: EM samples of RM-207 and RM-208 were booked to a batch that never used them):
+    // the rooms a batch used (equipment_use_v1: a machine's room, or the room itself), from the edition that has it.
+    // Down while the platform does not give LIMS the view: the sampling is then taken with a warning.
+    rooms: (edition: Edition, batchNumber: string) => allEditions(all.filter((e) => e.edition === edition), async (q, v) => (await q<{ room_code: string }[]>`
+      select distinct room_code from ${v('equipment_use_v1')} where batch_number = ${batchNumber} and room_code is not null order by room_code limit 200`).map((r) => r.room_code)),
     // In-process (owner 19 Nov 2026): the open requests of every edition, oldest first; one request; the test names a
     // product's requests have used (for the in-process specification's pick list).
     openRequests: async () => {

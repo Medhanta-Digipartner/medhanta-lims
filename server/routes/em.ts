@@ -15,7 +15,7 @@ import { limitText } from '../../shared/master/spec.js';
 import { DEVIATION_DONE } from '../../shared/engine/release.js';
 import { COLONY_KINDS, PERSON_KINDS, WATER_SYSTEMS, pointWhere, type MonitoringDoc, type MonitoringPoint, type Sampling, type SamplingKind } from '../../shared/master/monitoring.js';
 import {
-  REPORT_LAYOUTS, dueList, excursionLevel, excursionRefusal, excursionStatus, parseReport, periodOf, rowWords,
+  REPORT_LAYOUTS, batchRoomCheck, dueList, excursionLevel, excursionRefusal, excursionStatus, parseReport, periodOf, rowWords,
   type ExcursionAction, type ExcursionEvent, type ExcursionFacts, type Level, type ReportKind, type ReportRow, type Take,
 } from '../../shared/engine/monitoring.js';
 import type { Source } from '../../shared/engine/links.js';
@@ -184,12 +184,24 @@ export function emRoutes(app: FastifyInstance, sql: Sql) {
       } else item = { of: 'water', itemId: `water:${pt.system}`, code: pt.system!, name: WATER_SYSTEMS[pt.system!] };
       // The batch of a per-batch sampling: TrueBatch's while it answers; typed by hand (then checked) while not.
       let source: Source = { from: 'plan', asOf: null, shown: `Monitoring plan ${plan.doc.header.number} version ${plan.versionNo}: point ${pt.code} (${pointWhere(pt)}), ${s.kind}${s.state ? `, ${s.state}` : ''}` };
+      // Loop round 5 (1 Dec 2026, TI260034): a per-batch sampling is of a room the batch used (TrueBatch's
+      // equipment_use_v1); another room is refused. The rooms not readable (or the batch typed by hand): taken, with a
+      // warning kept on the sample.
+      let warning: string | null = null;
       if (b.batch) {
         const read = await app.links.truebatch.batch(b.batch);
         if (read.state === 'ok') {
           if (!read.value) throw new EmError(409, 'not_found', [`Batch ${b.batch} is not in TrueBatch.`]);
           source = { ...source, shown: `${source.shown}; ${batchShown(read.value)}` };
-        } else source = { from: 'hand', link: 'truebatch', state: read.state };
+          if (item.of === 'room') {
+            const c = batchRoomCheck(b.batch, item.code, await app.links.truebatch.rooms(read.value.edition ?? 'truebatch', read.value.batchNumber));
+            if (c.refuse) throw new EmError(409, 'room_not_used', [c.refuse]);
+            warning = c.warning ?? null;
+          }
+        } else {
+          source = { from: 'hand', link: 'truebatch', state: read.state };
+          if (item.of === 'room') warning = batchRoomCheck(b.batch, item.code, read).warning ?? null;
+        }
       }
       return await sql.begin(async (tx) => {
         await tx`select pg_advisory_xact_lock(hashtext(${`em:${plan.masterId}:${pt.key}:${s.key}`}))`;
@@ -220,7 +232,8 @@ export function emRoutes(app: FastifyInstance, sql: Sql) {
         if (b.reason) {
           await tx`insert into sample_events (sample_id, kind, payload, person_id) values (${sample.id}, 'note', ${tx.json({ text: `Taken again: ${b.reason}` })}, ${user.id})`;
         }
-        return { ok: true, sampleId: sample.id, sampleNo: sample.sampleNo, byHand: source.from === 'hand' };
+        if (warning) await tx`insert into sample_events (sample_id, kind, payload, person_id) values (${sample.id}, 'note', ${tx.json({ text: `Room not checked against the batch: ${warning}` })}, ${user.id})`;
+        return { ok: true, sampleId: sample.id, sampleNo: sample.sampleNo, byHand: source.from === 'hand', ...(warning ? { warning } : {}) };
       });
     } catch (e) { return fail(e, reply); }
   });
