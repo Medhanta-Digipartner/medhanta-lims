@@ -105,6 +105,26 @@ export async function docProblems(q: Sql | Tx, v: { kind: 'method'; doc: MasterD
   return specChecks(v.doc, (id) => rows.find((x) => x.masterId === id) ?? null);
 }
 
+/**
+ * Loop API round 3b (1 Dec 2026, a second master QC-M-DXR1 approved beside the first): a method's code, and a
+ * specification's number, names one master. Another master using it (any version not retired) refuses a new master, a
+ * new version or a draft taking it, and its review; that master gets a new version instead. Null when it is free.
+ */
+export async function codeTaken(q: Sql | Tx, kind: Kind, doc: AnyDoc, masterId: number | null): Promise<string | null> {
+  if (kind !== 'method' && kind !== 'spec') return null;
+  const field = kind === 'method' ? 'code' : 'number';
+  const code = String((doc as { header?: Record<string, unknown> }).header?.[field] ?? '').trim();
+  if (!code) return null;
+  const [r] = await q<{ masterId: number; versionNo: number; state: string }[]>`
+    select master_id::int as "masterId", version_no as "versionNo", state from master_versions
+    where kind = ${kind} and master_id <> ${masterId ?? -1} and state <> 'retired' and lower(trim(doc->'header'->>${field})) = lower(${code})
+    order by master_id, version_no desc limit 1`;
+  if (!r) return null;
+  return kind === 'method'
+    ? `Method code ${code} is already used by another method (version ${r.versionNo}, ${r.state.replace('_', ' ')}): make a new version of that method, or give this one its own code.`
+    : `Specification number ${code} is already used by another specification (version ${r.versionNo}, ${r.state.replace('_', ' ')}): make a new version of that specification, or give this one its own number.`;
+}
+
 const invalid = (reply: FastifyReply, issues?: z.ZodIssue[]) =>
   reply.code(400).send({ error: 'invalid', problems: (issues ?? []).map((i) => `${i.path.join('.')}: ${i.message}`) });
 
@@ -126,6 +146,8 @@ export function masterRoutes(app: FastifyInstance, sql: Sql) {
     const b = z.object({ kind: z.enum(['method', 'spec', 'protocol', 'monitoring']).optional(), doc: schemaOf(kind) }).safeParse(req.body);
     if (!b.success) return invalid(reply, b.error.issues);
     const doc = await withMasterData(app.master, kind, b.data.doc, sql);
+    const taken = await codeTaken(sql, kind, doc, null);
+    if (taken) return reply.code(409).send({ error: 'code_used', message: taken, problems: [taken] });
     return sql.begin(async (tx) => {
       const [v] = await tx<{ id: number; masterId: number }[]>`
         insert into master_versions (version_no, kind, doc, created_by) values (1, ${kind}, ${tx.json(doc as never)}, ${req.user!.id})
@@ -144,6 +166,8 @@ export function masterRoutes(app: FastifyInstance, sql: Sql) {
     const b = z.object({ doc: schemaOf(latest.kind).optional() }).safeParse(req.body);
     if (!b.success) return invalid(reply, b.error?.issues);
     const doc = await withMasterData(app.master, latest.kind, b.data.doc ?? latest.doc, sql);
+    const taken = await codeTaken(sql, latest.kind, doc, masterId);
+    if (taken) return reply.code(409).send({ error: 'code_used', message: taken, problems: [taken] });
     try {
       return await sql.begin(async (tx) => {
         const [v] = await tx<{ id: number }[]>`
@@ -172,6 +196,8 @@ export function masterRoutes(app: FastifyInstance, sql: Sql) {
     const b = z.object({ doc: schemaOf(was.kind) }).safeParse(req.body);
     if (!b.success) return invalid(reply, b.error?.issues);
     const doc = await withMasterData(app.master, was.kind, b.data.doc, sql);
+    const taken = await codeTaken(sql, was.kind, doc, was.masterId);
+    if (taken) return reply.code(409).send({ error: 'code_used', message: taken, problems: [taken] });
     return sql.begin(async (tx) => {
       const v = await masterVersion(tx, id!, true);
       if (!v) return reply.code(404).send({ error: 'not_found' });
@@ -202,7 +228,8 @@ export const REVIEW_ACTIONS = {
   'make-effective': { from: 'approved', to: 'effective', event: 'effective', meaning: null, needs: ['lims.master.approve'] },
   // A draft that is not wanted (a mistake, a stale copy): kept as a record, retired with its reason; nothing uses it.
   discard: { from: 'draft', to: 'retired', event: 'retired', meaning: null, needs: ['lims.master.author', 'lims.master.approve'] },
-  // QA takes an effective version out of use without a new one (a wrong or obsolete master), with its reason, signed.
+  // QA takes an effective version out of use without a new one (a wrong or obsolete master), with its reason, signed;
+  // also an approved version that never became effective (loop round 3b).
   retire: { from: 'effective', to: 'retired', event: 'retired', meaning: 'approved', needs: ['lims.master.approve'] },
 } as const satisfies Record<string, { from: MasterState; to: MasterState | null; event: string; meaning: Meaning | null; needs: Permission[] }>;
 export type ReviewAction = keyof typeof REVIEW_ACTIONS;
@@ -241,7 +268,8 @@ export function reviewRefusal(action: ReviewAction, l: Loaded, user: SessionUser
   const rule = REVIEW_ACTIONS[action];
   const no = (status: number, error: string, message: string): No => ({ status, error, message });
   if (!rule.needs.some((p) => user.permissions.includes(p))) return no(403, 'forbidden', 'You do not have the right for this.');
-  if (l.v.state !== rule.from) return no(409, 'wrong_state', `This version is ${l.v.state.replace('_', ' ')}.`);
+  // Loop round 3b: QA also retires an approved version that never became effective (a duplicate or wrong master).
+  if (l.v.state !== rule.from && !(action === 'retire' && l.v.state === 'approved')) return no(409, 'wrong_state', `This version is ${l.v.state.replace('_', ' ')}.`);
   // This round of review: the events since the version was last sent for review.
   const since = l.events.map((e) => e.kind).lastIndexOf('submitted');
   const round = since < 0 ? [] : l.events.slice(since + 1);
@@ -396,6 +424,9 @@ function reviewRoutes(app: FastifyInstance, sql: Sql) {
           // 2. allowed?
           const no = reviewRefusal(action, l, user);
           if (no) throw new ReviewError(no.status, no.error, [no.message]);
+          // Loop round 3b: a master that took a code another master uses goes no further (it may still be discarded or retired).
+          const taken = ['submit', 'pass', 'approve', 'make-effective'].includes(action) ? await codeTaken(tx, l.v.kind, l.v.doc, l.v.masterId) : null;
+          if (taken) throw new ReviewError(409, 'code_used', [taken]);
           if (signer && b.contentHash !== versionHash(l)) throw new ReviewError(409, 'content_changed', ['The version changed since you opened it.']);
           // 3. insert the event; the state follows
           const payload = { ...(action === 'discard' ? { discarded: true } : {}), ...(b.reason ? { reason: b.reason } : {}), ...(b.changeControl ? { changeControl: b.changeControl } : {}), ...(source ? { source: { changeControl: source } } : {}) };

@@ -152,7 +152,8 @@ export function Review({ me, version, doc, blocked, onChanged, onGo }: {
       )}
       {doing === 'retire' && !reasonDone && (
         <Dialog title="Retire this version" onCancel={close} onSubmit={() => (reason.trim() ? setReasonDone(true) : setError('Say why.'))} submit="Continue to sign" error={error}>
-          <p>Version {version.versionNo} stops being effective and no other version takes its place: nothing new is started from it (samples, analyses, studies). Work already started keeps it.</p>
+          <p>{version.state === 'approved' ? <>Version {version.versionNo} never became effective: it is kept as a record, marked retired with your reason, and can never be made effective.</>
+            : <>Version {version.versionNo} stops being effective and no other version takes its place: nothing new is started from it (samples, analyses, studies). Work already started keeps it.</>}</p>
           <label>Reason<textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         </Dialog>
       )}

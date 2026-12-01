@@ -14,10 +14,10 @@ import { analysisRecordDoc, type RecordInput, type Signature } from '../analysis
 import { linkRetest, oosOfAnalysis, openOos } from './oos.js';
 import { render, sendPdf } from '../pdf.js';
 import { findBlock, type Block, type BlockField } from '../../shared/blocks/index.js';
-import { Dec } from '../../shared/templates/index.js';
+import { Dec, roundHalfUp, writtenDecimals, type Limit } from '../../shared/templates/index.js';
 import { blocking, masterChecks } from '../../shared/master/checks.js';
 import type { MasterDoc, Step } from '../../shared/master/schema.js';
-import { applySpec, identityContainers, limitFor, purposeLimits, sampleOnly, testsFor, testsForAnalysis, type SpecDoc, type SpecTest } from '../../shared/master/spec.js';
+import { applySpec, identityContainers, limitFor, namedResult, purposeLimits, timePointOf, sampleOnly, testsFor, testsForAnalysis, type SpecDoc, type SpecTest } from '../../shared/master/spec.js';
 import { sampleDecision, sampleStatus, type SampleEvent } from '../../shared/engine/sample.js';
 import { isHand as sourceByHand } from '../../shared/engine/links.js';
 import { createHash } from 'node:crypto';
@@ -376,13 +376,37 @@ export function unitValues(block: Block, values: Record<string, Value>, r: Store
     const xs = block.units.flatMap((u) => { const x = values[u]; return Array.isArray(x) ? x.map((y) => y.value).filter((y) => y !== '') : []; });
     return xs.length ? xs : null;
   }
-  const contents = (r as Record<string, unknown>).contents;
+  const x = r as Record<string, unknown>;
+  // A dissolution (L5): every vessel's result at the time point reported (the point named, or the one whose mean is the
+  // result; a result kept before `point` existed), in vessel order, stage after stage (6, 6 more, 12 more).
+  if (Array.isArray(x.atTime) && x.atTime.length && r.ok) {
+    const points = Array.isArray(x.points) ? x.points as { mean: unknown }[] : [];
+    const k = typeof x.point === 'number' ? x.point : points.findIndex((p) => String(p.mean) === r.value);
+    const at = (x.atTime as unknown[][])[k < 0 ? x.atTime.length - 1 : k];
+    return Array.isArray(at) && at.length ? at.map(String) : null;
+  }
+  const contents = x.contents;
   return Array.isArray(contents) && contents.length ? contents.map((c) => new Dec(String(c)).toFixed(1)) : null;
+}
+/**
+ * A dissolution's vessel results as published, with the fewest decimals (at least those of the limit, at least 1) at
+ * which their mean, rounded as the result is reported, is the reported figure: a reader that works the mean out again
+ * from the published values (TrueBatch's in-process pick) gets the same figure. Full precision when none does.
+ */
+export function vesselFigures(values: readonly string[], mean: string, limit: Limit | undefined): string[] {
+  const d = limit ? Math.max(limit.low !== undefined ? writtenDecimals(limit.low) : 0, limit.high !== undefined ? writtenDecimals(limit.high) : 0) : undefined;
+  if (d === undefined || !values.length) return [...values];
+  const want = roundHalfUp(new Dec(mean), d);
+  for (let n = Math.max(1, d); n <= d + 4; n++) {
+    const xs = values.map((v) => roundHalfUp(new Dec(v), n));
+    if (roundHalfUp(xs.reduce((a, b) => a.plus(b), new Dec(0)).div(xs.length), d).eq(want)) return xs.map((x) => x.toFixed(n));
+  }
+  return [...values];
 }
 /** What a result's figure is: the acceptance value of a uniformity test, the mean of readings, or the result itself. */
 export function figureOf(block: Block | undefined, calc: string): 'AV' | 'mean' | 'result' {
-  const tpl = block?.calcs.find((c) => c.name === calc)?.template;
-  return tpl === 'T14' || (tpl === 'C6' && block?.id === 'content-uniformity') ? 'AV' : tpl === 'T7' ? 'mean' : 'result';
+  const tpl = block?.calcs.find((c) => c.name === (timePointOf(calc)?.calc ?? calc))?.template;
+  return tpl === 'T14' || (tpl === 'C6' && block?.id === 'content-uniformity') ? 'AV' : tpl === 'T7' || tpl === 'L5' ? 'mean' : 'result';
 }
 /** The analyses of a sample, per spec test they cover, oldest first, each with its status and its result once worked out. */
 export async function sampleTestResults(q: Sql | Tx, sampleId: number, app?: FastifyInstance): Promise<Record<string, TestResult[]>> {
@@ -397,9 +421,11 @@ export async function sampleTestResults(q: Sql | Tx, sampleId: number, app?: Fas
     for (const t of l.sample?.tests ?? []) {
       const [sk, tk, name] = t.result.split('/') as [string, string, string];
       const at = steps.filter((x) => x.stageKey === sk && x.stepKey === tk && ['done', 'checked'].includes(x.state)).at(-1);
-      const r = at?.results[name];
+      const limit = limitFor(t, purposeLimits(l.sample!.purpose));
+      const r = at ? namedResult(at.results, name, limit) : undefined;
       const block = at ? findBlock(l.doc.stages.find((x) => x.key === sk)?.steps.find((x) => x.key === tk)?.block ?? { id: '', version: 0 }) : undefined;
-      const units = at && block && r?.ok ? unitValues(block, at.values, r) : null;
+      const vessels = at && block && r?.ok ? unitValues(block, at.values, r) : null;
+      const units = vessels && r?.ok && Array.isArray(r.atTime) ? vesselFigures(vessels, r.value, limit) : vessels;
       (out[t.key] ??= []).push({ analysisId: id, analysisNo: l.analysis.analysisNo, status, people: v.people, openDeviations: v.deviations.filter((d) => d.open).length,
         reviewedAt, method: l.doc.header.code, ...(container ? { container } : {}),
         // A judgement (Complies / does not comply, L35) is its word, with no number.

@@ -202,6 +202,33 @@ describe('master review and approval', () => {
     expect(masterId).toBeGreaterThan(0);
   });
 
+  it('loop round 3b: a method code names one master: a second master with it is refused (created, edited or sent for review); an approved version that never became effective is retired by QA with its reason', async () => {
+    const raw = (who: string, method: 'POST' | 'PUT', url: string, payload: object) => t.app.inject({ method, url, headers: { cookie: cookies[who]! }, payload });
+    const doc = placed(method());
+    doc.header.code = 'QC-M-DXR1';
+    const first = (await raw('author', 'POST', '/api/masters', { doc })).json() as { id: number; masterId: number };
+    expect(first.id).toBeGreaterThan(0);
+    const again = await raw('author', 'POST', '/api/masters', { doc: { ...doc, header: { ...doc.header, code: ' qc-m-dxr1 ' } } });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toMatchObject({ error: 'code_used', message: expect.stringMatching(/^Method code qc-m-dxr1 is already used by another method \(version 1, draft\): make a new version of that method, or give this one its own code\.$/) });
+    // Another master may not take the code by an edit either; its own new version keeps it.
+    const other = (await raw('author', 'POST', '/api/masters', { doc: { ...doc, header: { ...doc.header, code: 'QC-M-DXR9' } } })).json() as { id: number };
+    expect((await raw('author', 'PUT', `/api/master-versions/${other.id}`, { doc })).json()).toMatchObject({ error: 'code_used' });
+    expect((await raw('author', 'PUT', `/api/master-versions/${first.id}`, { doc })).statusCode).toBe(200);
+    // A duplicate made before the rule (written straight into the database) goes no further than its draft.
+    const [dup] = await t.owner<{ id: number }[]>`insert into master_versions (version_no, kind, doc, created_by) select 1, kind, doc, created_by from master_versions where id = ${first.id} returning id::int`;
+    expect((await act('author', dup!.id, 'submit')).json()).toMatchObject({ error: 'code_used' });
+    // Approved, never effective: QA retires it with a reason and e-signature (the author may not; a reason is needed).
+    const v = await approved();
+    expect(await state(v.id)).toBe('approved');
+    expect((await act('author', v.id, 'retire', { reason: 'Duplicate' })).statusCode).toBe(403);
+    expect((await act('quality', v.id, 'retire', {})).statusCode).toBe(400);
+    expect((await act('quality', v.id, 'retire', { reason: 'Duplicate of QC-M-DXR1 approved by mistake' })).statusCode).toBe(200);
+    expect(await state(v.id)).toBe('retired');
+    expect((await review(v.id)).events.at(-1)).toMatchObject({ kind: 'retired', payload: { reason: 'Duplicate of QC-M-DXR1 approved by mistake' } });
+    expect((await as('qachecker', 'POST', `/api/master-versions/${v.id}/make-effective`, {})).json()).toMatchObject({ error: 'wrong_state' });
+  });
+
   it('LIMS-01 QA retires an effective version with its reason and e-signature; no version is effective after it', async () => {
     const v = await approved();
     await validatedOutside(t.owner, v.id);

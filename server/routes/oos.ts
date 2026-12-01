@@ -7,7 +7,7 @@ import { parseId, requirePermission } from '../auth.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
 import { loadAnalysis, sampleTestResults } from './analyses.js';
 import { c1WithinLimits } from '../../shared/templates/index.js';
-import { identityContainers, limitFor, limitText, purposeLimits, type SpecDoc } from '../../shared/master/spec.js';
+import { identityContainers, limitFor, limitText, namedResult, purposeLimits, type SpecDoc } from '../../shared/master/spec.js';
 import { reportedFigure, shownFigure } from '../coa.js';
 import { analysisView, openSteps } from '../../shared/engine/index.js';
 import {
@@ -41,7 +41,7 @@ export async function openOos(tx: Tx, analysisId: number, person: number): Promi
   for (const t of l.sample.tests) {
     const [sk, tk, name] = t.result.split('/') as [string, string, string];
     const at = steps.filter((x) => x.stageKey === sk && x.stepKey === tk && ['done', 'done_awaiting_check', 'checked'].includes(x.state)).at(-1);
-    const r = at?.results[name];
+    const r = at ? namedResult(at.results, name, limitFor(t, purposeLimits(l.sample.purpose))) : undefined;
     // A repeat-until round whose stop check has not passed yet is "not yet", not out of limits.
     if (!at || at.notYet === name || !r?.ok || r.check?.pass !== false) continue;
     if ((await tx`select 1 from oos where analysis_id = ${analysisId} and test_key = ${t.key}`).length) continue;

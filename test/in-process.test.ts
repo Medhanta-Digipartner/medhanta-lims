@@ -3,8 +3,11 @@ import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { call, freshApp, login, proofFor, seedUser, TEST_DATABASE_URL, validatedOutside, type TestApp } from './helpers.js';
 import { small } from './engine-fixture.js';
-import { sampleOnly, specChecks, specSchema, testApplies, type SpecDoc } from '../shared/master/spec.js';
-import { figureOf, unitValues } from '../server/routes/analyses.js';
+import { namedResult, resultsOf, sampleOnly, specChecks, specSchema, testApplies, type SpecDoc } from '../shared/master/spec.js';
+import { figureOf, unitValues, vesselFigures } from '../server/routes/analyses.js';
+import { store } from '../shared/engine/values.js';
+import { Dec, l5Dissolution, roundHalfUp } from '../shared/templates/index.js';
+import type { MasterDoc } from '../shared/master/schema.js';
 import { requestProblems } from '../server/routes/in-process.js';
 import { findBlock } from '../shared/blocks/index.js';
 
@@ -56,6 +59,38 @@ describe('the rules', () => {
     expect(figureOf(findBlock({ id: 'check', version: 1 }), 'readingCheck')).toBe('result');
     // Weight variation: the contents T14 works out, to 1 decimal.
     expect(unitValues(findBlock({ id: 'uniformity-by-weight', version: 1 })!, {}, { ...ok, contents: ['99.14', '100.25'] } as never)).toEqual(['99.1', '100.3']);
+  });
+
+  it('dissolution (round 3): every vessel at each time point is published with its mean, one test per time point, so TrueBatch\'s dissolution profile step can pick them', () => {
+    const diss = findBlock({ id: 'dissolution', version: 1 })!;
+    const doc = { stages: [{ key: 's0', name: 'Dissolution', kind: 'normal', steps: [{ key: 't0', block: { id: 'dissolution', version: 1 }, settings: { time1: '2 h', time2: '6 h', time3: '12 h' } }] }] } as unknown as MasterDoc;
+    expect(resultsOf(doc).map((x) => x.ref)).toEqual(['s0/t0/temperatureCheck', 's0/t0/result', 's0/t0/resultAt1', 's0/t0/resultAt2', 's0/t0/resultAt3']);
+    expect(resultsOf(doc).find((x) => x.ref === 's0/t0/resultAt2')!.label).toBe('Dissolution › Dissolution › Dissolved at 6 h (mean; each vessel)');
+    const resp = (xs: number[]) => xs.map((x) => ({ value: x.toFixed(4), unit: 'AU' }));
+    const r = store(l5Dissolution({ labelClaim: '10 mg', standard: { responses: [{ value: '1.0000', unit: 'AU' }], concentration: '0.0111 mg/mL' }, volumeMode: 'no replacement',
+      stages: [{ name: 'buffer', volume: '900 mL', times: ['2 h', '6 h', '12 h'].map((time) => ({ time, aliquot: '0 mL' })) }],
+      byTime: [[resp([0.2512, 0.2473, 0.2531, 0.2466, 0.2507, 0.2489])], [resp([0.5531, 0.5612, 0.5477, 0.5590, 0.5523, 0.5568])], [resp([0.8812, 0.8934, 0.8871, 0.8903, 0.8857, 0.8889])]] } as never));
+    expect(r.ok).toBe(true);
+    const limit6h = { low: '45.0', high: '70.0', unit: '%' };
+    const at6 = namedResult({ result: r }, 'resultAt2', limit6h)!;
+    expect(at6).toMatchObject({ ok: true, unit: '%', check: { pass: true } });
+    expect(namedResult({ result: r }, 'resultAt1', limit6h)).toMatchObject({ ok: true, check: { pass: false } });
+    expect(namedResult({ result: r }, 'resultAt4')).toBeUndefined();
+    expect(figureOf(diss, 'resultAt2')).toBe('mean');
+    expect(figureOf(diss, 'result')).toBe('mean');
+    const vessels = unitValues(diss, {}, at6)!;
+    expect(vessels).toHaveLength(6);
+    // Published with the decimals at which their mean is the reported mean (TrueBatch works it out again).
+    const shown = vesselFigures(vessels, at6.ok ? at6.value : '', limit6h);
+    const mean = shown.reduce((a, b) => a.plus(b), new Dec(0)).div(shown.length);
+    expect(roundHalfUp(mean, 1).toFixed(1)).toBe(roundHalfUp(new Dec(at6.ok ? at6.value : '0'), 1).toFixed(1));
+    expect(shown.every((x) => /^\d+\.\d{1,5}$/.test(x))).toBe(true);
+    // The step's own result is the last time point: its vessels too.
+    expect(unitValues(diss, {}, r)).toEqual(unitValues(diss, {}, namedResult({ result: r }, 'resultAt3')!));
+    // Rounding that would move the mean adds a decimal: 6 values whose 1-decimal mean differs from the true mean.
+    expect(vesselFigures(['10.04', '10.04', '10.04', '10.04', '10.04', '10.06'], '10.0433', { low: '9.0', unit: '%' })).toEqual(['10.0', '10.0', '10.0', '10.0', '10.0', '10.1']);
+    // A mean that the values cannot give at any decimals: the values in full (never a figure that disagrees).
+    expect(vesselFigures(['10.04', '10.04'], '10.05', { low: '9.0', unit: '%' })).toEqual(['10.04', '10.04']);
   });
 });
 

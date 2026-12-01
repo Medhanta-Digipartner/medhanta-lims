@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { findBlock } from '../blocks/index.js';
-import { c1WithinLimits, l19SamplingPlan } from '../templates/index.js';
+import { c1WithinLimits, Dec, l19SamplingPlan, roundHalfUp } from '../templates/index.js';
 import { keySchema, limitSchema, type Limit, type MasterDoc, type SettingValue } from './schema.js';
 import { masterChecks, type Problem } from './checks.js';
 
@@ -109,17 +109,52 @@ export function specNames(doc: MasterDoc): { name: string; where: string; kind: 
   return out;
 }
 
-/** The result names a method offers a specification: the calculations of its steps outside replicate stages. */
+/**
+ * The result names a method offers a specification: the calculations of its steps outside replicate stages. A
+ * dissolution (L5) also offers each time point the method sets ("resultAt2": the mean at time point 2 with every
+ * vessel's result), so one run of a profile answers one test per time point (an in-process profile, a CoA per point).
+ */
 export function resultsOf(doc: MasterDoc): { ref: string; label: string }[] {
   return doc.stages.flatMap((s) => (s.kind === 'replicate' ? [] : s.steps.flatMap((t) => {
     const b = findBlock(t.block);
-    return (b?.calcs ?? []).map((c) => ({ ref: `${s.key}/${t.key}/${c.name}`, label: `${s.name} › ${t.name ?? b!.name} › ${c.label}` }));
+    return (b?.calcs ?? []).flatMap((c) => [{ ref: `${s.key}/${t.key}/${c.name}`, label: `${s.name} › ${t.name ?? b!.name} › ${c.label}` },
+      ...(c.template === 'L5' ? TIME_POINTS.filter((k) => t.settings[`time${k}`] !== undefined).map((k) => {
+        const at = t.settings[`time${k}`];
+        return { ref: `${s.key}/${t.key}/${c.name}At${k}`, label: `${s.name} › ${t.name ?? b!.name} › Dissolved at ${typeof at === 'string' && at ? at : `time point ${k}`} (mean; each vessel)` };
+      }) : [])]);
   })));
+}
+
+const TIME_POINTS = [1, 2, 3, 4] as const;
+/** A dissolution time point's result name ("resultAt2"): the calculation it is of and the point (1-4); null otherwise. */
+export function timePointOf(name: string): { calc: string; point: number } | null {
+  const m = /^([a-zA-Z0-9]+)At([1-4])$/.exec(name);
+  return m ? { calc: m[1]!, point: Number(m[2]) } : null;
+}
+type Result = ({ ok: true; value: string; unit: string; shown: string; check?: { pass: boolean; level: string; shown: string } } & Record<string, unknown>) | { ok: false; message: string };
+/**
+ * A step's result by the name a spec test gives (resultsOf). A dissolution time point ("resultAt2") is the mean of
+ * every vessel at that point (`point`: its index, for the vessels' results), checked against the test's limit (C1)
+ * when it has one, as a time point's range is judged on its mean; the profile's stage rules stay the step's own result.
+ */
+export function namedResult(results: Readonly<Record<string, Result>>, name: string, limit?: Limit): Result | undefined {
+  if (results[name] || !timePointOf(name)) return results[name];
+  const { calc, point } = timePointOf(name)!;
+  const r = results[calc];
+  const p = r?.ok ? (r.points as { time: string; mean: string; min: string; max: string }[] | undefined)?.[point - 1] : undefined;
+  if (!r?.ok || !p) return undefined;
+  const base = { ok: true as const, value: String(p.mean), unit: r.unit, atTime: r.atTime, point: point - 1 };
+  const f1 = (x: string) => roundHalfUp(new Dec(String(x)), 1).toFixed(1);
+  if (!limit || (limit.low === undefined && limit.high === undefined)) return { ...base, shown: `${p.time}: mean ${f1(p.mean)} ${r.unit} (vessels ${f1(p.min)} to ${f1(p.max)} ${r.unit})` };
+  const c = c1WithinLimits({ value: { value: String(p.mean), unit: r.unit }, limit });
+  return c.ok ? { ...base, shown: `${p.time}: ${c.shown}`, ...(c.check ? { check: JSON.parse(JSON.stringify(c.check)) as { pass: boolean; level: string; shown: string } } : {}) }
+    : { ok: false, message: c.message };
 }
 
 /** Whether a method's result (stage/step/name) is a judgement, Complies or Does not comply (template L35). */
 export function judged(doc: MasterDoc, ref: string): boolean {
   const [sk, tk, name] = ref.split('/');
+  if (name && timePointOf(name)) return false;
   const st = doc.stages.find((s) => s.key === sk)?.steps.find((x) => x.key === tk);
   return !!st && findBlock(st.block)?.calcs.find((c) => c.name === name)?.template === 'L35';
 }
@@ -132,18 +167,28 @@ export function limitFor(t: SpecTest, purpose: 'release' | 'stability'): Limit |
 /**
  * The method with the specification's values in place of its `{ spec: name }` settings (release or stability). One
  * method may serve several tests of a specification (an assay and the impurities from one run): a `limit` is the limit
- * of the test whose result is that step (or of the only test); other names come from the tests' values. A name no
+ * of the test whose result is that step (or of the only test, when that step is the only one asking for a limit); other names come from the tests' values. A name no
  * test gives is left as it is: the calculation needing it waits, and specChecks reports it before approval.
  */
 export function applySpec(doc: MasterDoc, tests: SpecTest | readonly SpecTest[], purpose: 'release' | 'stability' = 'release'): MasterDoc {
-  const list = Array.isArray(tests) ? tests : [tests as SpecTest];
+  // A dissolution time point's test (resultAt2) is judged on its own (namedResult), never the step's limit or words.
+  const all = Array.isArray(tests) ? tests : [tests as SpecTest];
+  const list = all.filter((t) => !timePointOf(t.result.split('/')[2] ?? ''));
   const stepOf = (t: SpecTest) => t.result.split('/').slice(0, 2).join('/');
+  // The steps that ask for a name ("stage/step"). The only test lends its limit (or words) to a step it does not name
+  // only when that step is the method's only one asking: with several (a dissolution profile, 2 h / 6 h / 12 h), each
+  // step takes the test naming ITS result, and a step no test names is recorded without a limit check, never judged
+  // against another time point's limit.
+  const asking = (name: string) => doc.stages.flatMap((s) => s.steps.filter((st) => Object.values(st.settings)
+    .some((v) => typeof v === 'object' && 'spec' in v && v.spec === name)).map((st) => `${s.key}/${st.key}`));
+  const testAt = (where: string, name: string) => list.find((x) => stepOf(x) === where)
+    ?? (list.length === 1 && asking(name).length === 1 ? list[0] : undefined);
   const limitAt = (where: string) => {
-    const t = list.find((x) => stepOf(x) === where) ?? (list.length === 1 ? list[0] : undefined);
+    const t = testAt(where, 'limit');
     return t && limitFor(t, purpose);
   };
-  const valueOf = (name: string) => list.map((t) => t.values[name]).find((x) => x !== undefined);
-  const conformsAt = (where: string) => (list.find((x) => stepOf(x) === where) ?? (list.length === 1 ? list[0] : undefined))?.conforms?.trim() || undefined;
+  const valueOf = (name: string) => all.map((t) => t.values[name]).find((x) => x !== undefined);
+  const conformsAt = (where: string) => testAt(where, 'conforms')?.conforms?.trim() || undefined;
   return {
     ...doc,
     stages: doc.stages.map((s) => ({ ...s, steps: s.steps.map((st) => ({

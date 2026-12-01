@@ -113,6 +113,19 @@ describe('applySpec: the specification fills the method', () => {
     expect(both.stages[2]!.steps.find((x) => x.key === 'temp')!.settings.limit).toEqual({ low: '25', high: '35', unit: '°C' });
     expect(both.stages[0]!.steps.find((x) => x.key === 'weigh-std')!.settings.target).toBe('50.0 mg');
   });
+
+  it('LIMS-17 a dissolution profile (several result steps): a spec naming only the 6 h point judges 6 h, and the other points are recorded without a limit check', () => {
+    const d = assayMethod();
+    d.stages[2]!.steps.find((x) => x.key === 'temp')!.settings.limit = { spec: 'limit' };
+    const at6h = test1({ key: 'd6', name: 'Dissolution at 6 hours', result: 'run/temp/readingCheck', limit: { low: '45.0', high: '70.0', unit: '%' }, values: {} });
+    const only6h = applySpec(d, at6h);
+    const ti = only6h.stages[2]!.steps.findIndex((x) => x.key === 'temp');
+    const ri = only6h.stages[3]!.steps.findIndex((x) => x.key === 'result');
+    expect(only6h.stages[2]!.steps[ti]!.settings.limit).toEqual({ low: '45.0', high: '70.0', unit: '%' });
+    expect(only6h.stages[3]!.steps[ri]!.settings.limit).toBeUndefined();
+    expect(evaluate(only6h, [], { stage: 2, sub: 1, step: ti, round: 1 }, { reading: { value: '24.9', unit: '%' } }).readingCheck).toMatchObject({ ok: true, check: { pass: false } });
+    expect(evaluate(only6h, [], { stage: 3, sub: 1, step: ri, round: 1 }, { reading: { value: '24.9', unit: '%' } }).readingCheck).toBeUndefined();
+  });
 });
 
 // ---- On the server: kept, checked and approved as methods ----

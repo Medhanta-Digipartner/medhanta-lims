@@ -29,6 +29,8 @@ function settingsText(_doc: AnalysisDetail['master']['doc'], block: Block, st: S
   return block.settings.flatMap((s): [string, string][] => {
     const v = st.settings[s.name];
     if (typeof v === 'string') return v && s.kind !== 'text' ? [[s.label, v]] : v && s.kind === 'text' ? [[s.label, v]] : [];
+    // A limit no test of the specification gives (a dissolution time point it does not name): recorded only.
+    if (v === undefined && s.kind === 'limit' && !s.optional) return [[s.label, 'none: no test of the specification checks this result; it is recorded only']];
     if (!v || !('unit' in v)) return [];
     const u = v.unit ? ` ${v.unit}` : '';
     return [[s.label, v.low && v.high ? `${v.low} to ${v.high}${u}` : v.high ? `not more than ${v.high}${u}` : `at least ${v.low}${u}`]];
@@ -301,7 +303,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Ana
         <div>
           <section className="dash-panel" aria-label="Results">
             <div className="panel-head"><h2>Results</h2><span className="muted">worked out by the server</span></div>
-            {resultRows.length === 0 ? <p className="muted">The results appear here as soon as the values are saved.</p> : (
+            {resultRows.length === 0 ? <p className="muted">{Object.keys(row.values).length && block.settings.some((s) => s.kind === 'limit' && !s.optional && st.settings[s.name] === undefined) ? 'Nothing is worked out or checked for this step: its values are recorded only.' : 'The results appear here as soon as the values are saved.'}</p> : (
               <div className="results">{resultRows.map((x) => <ResultCard key={x.n} label={x.label} r={x.r} mdUnit={mdUnit} big={false} stop={x.n === row.notYet} terminated={cutShort(d.analysis.stopped, row, rounds)} />)}</div>
             )}
           </section>

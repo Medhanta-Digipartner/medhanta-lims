@@ -181,7 +181,7 @@ describe('walking an analysis', () => {
     const later = await issue(await effectiveMaster());
     const r = (await as('asha', 'GET', `/api/analyses/${later.id}/previous-use?item=eq-bal`)).json() as { previous: { analysisNo: string; text: string } | null };
     const first = ((await as('asha', 'GET', `/api/analyses/${id}`)).json() as { analysis: { analysisNo: string } }).analysis.analysisNo;
-    expect(r.previous).toMatchObject({ analysisNo: first, text: `QC-M-001 · Examplol assay by HPLC, analysis ${first}` });
+    expect(r.previous).toMatchObject({ analysisNo: first, text: expect.stringMatching(new RegExp(`^QC-M-001(-\\d+)? · Examplol assay by HPLC, analysis ${first}$`)) });
     // Nothing used it before the first analysis: typed by hand.
     expect(((await as('asha', 'GET', `/api/analyses/${id}/previous-use?item=eq-bal`)).json() as { previous: unknown }).previous).toBeNull();
   });

@@ -136,8 +136,44 @@ export async function login(app: FastifyInstance, username: string) {
 }
 
 // JSON request helper carrying the session cookie.
-export function call(app: FastifyInstance, cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, payload?: object) {
-  return app.inject({ method, url, headers: { cookie }, ...(method === 'GET' ? {} : { payload: payload ?? {} }) });
+// Loop round 3b: a method's code (a specification's number) names one master. The tests that make many masters from
+// one fixture get a code of their own for each further master (QC-M-001, QC-M-001-2 ...); test/master-review.test.ts
+// proves the rule itself with app.inject.
+const codesUsed = new WeakMap<FastifyInstance, { used: Map<string, number>; byVersion: Map<number, string>; byMaster: Map<number, string> }>();
+type Body = { kind?: string; doc?: { header?: Record<string, unknown> } } | undefined;
+const fieldOf = (p: Body) => (!p?.kind || p.kind === 'method' ? 'code' : p.kind === 'spec' ? 'number' : null);
+const withCode = (p: Body, field: string, code: string) => ({ ...p, doc: { ...p!.doc, header: { ...p!.doc!.header, [field]: code } } });
+export async function call(app: FastifyInstance, cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, payload?: object) {
+  const c = codesUsed.get(app) ?? { used: new Map<string, number>(), byVersion: new Map<number, string>(), byMaster: new Map<number, string>() };
+  codesUsed.set(app, c);
+  let body = payload as Body;
+  let given: string | undefined;
+  const field = fieldOf(body);
+  const code = field ? body?.doc?.header?.[field] : undefined;
+  if (field && typeof code === 'string') {
+    const version = /^\/api\/master-versions\/(\d+)$/.exec(url);
+    const master = /^\/api\/masters\/(\d+)\/versions$/.exec(url);
+    const own = method === 'PUT' && version ? c.byVersion.get(Number(version[1])) : method === 'POST' && master ? c.byMaster.get(Number(master[1])) : undefined;
+    if (own) body = withCode(body, field, own);
+    else if (method === 'POST' && url === '/api/masters') {
+      const n = (c.used.get(code) ?? 0) + 1;
+      c.used.set(code, n);
+      given = n === 1 ? code : `${code}-${n}`;
+      body = withCode(body, field, given);
+    }
+  }
+  const res = await app.inject({ method, url, headers: { cookie }, ...(method === 'GET' ? {} : { payload: (body as object | undefined) ?? {} }) });
+  if (given && res.statusCode === 200) {
+    const r = res.json() as { id?: number; masterId?: number };
+    if (r.id) c.byVersion.set(r.id, given);
+    if (r.masterId) c.byMaster.set(r.masterId, given);
+  }
+  if (method === 'POST' && /^\/api\/masters\/\d+\/versions$/.test(url) && res.statusCode === 200) {
+    const m = Number(/\d+/.exec(url)![0]);
+    const r = res.json() as { id?: number };
+    if (r.id && c.byMaster.has(m)) c.byVersion.set(r.id, c.byMaster.get(m)!);
+  }
+  return res;
 }
 
 // The label questions of a machine, room or lot entered by hand (no Logbook or MMS link), all answered yes.
