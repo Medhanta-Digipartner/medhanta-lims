@@ -7,6 +7,7 @@ import { parseId, requirePermission } from '../auth.js';
 import { usableItem } from '../master.js';
 import { batchShown, newSample, type MonitoringTaken, type SampleItem } from './samples.js';
 import { shownFigure } from '../coa.js';
+import { batchStatusWords } from '../links.js';
 import { plantToday } from './inventory.js';
 import { plantDate } from '../../shared/plant-time.js';
 import { sampleTestResults } from './analyses.js';
@@ -129,7 +130,7 @@ export function emRoutes(app: FastifyInstance, sql: Sql) {
   // production or waiting for release, of every edition; the link's state (absent or down: typed, then checked).
   app.get('/api/em/batches', reader, async () => {
     const r = await app.links.truebatch.waiting();
-    return { link: r.state, batches: r.state === 'ok' ? r.value.map((b) => ({ batchNumber: b.batchNumber, productCode: b.productCode, status: b.status, edition: b.edition ?? 'truebatch' })) : [] };
+    return { link: r.state, batches: r.state === 'ok' ? r.value.map((b) => ({ batchNumber: b.batchNumber, productCode: b.productCode, status: b.status, statusText: batchStatusWords(b), edition: b.edition ?? 'truebatch' })) : [] };
   });
 
   // What the effective plans make due today, overdue (the previous period missed), and the per-batch samplings.

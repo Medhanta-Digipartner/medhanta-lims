@@ -4,7 +4,7 @@ import type { Sql, Tx } from '../db.js';
 import { audit } from '../audit.js';
 import { parseId, requirePermission } from '../auth.js';
 import { usableItem, type MasterMaterial, type MasterProduct } from '../master.js';
-import { LOT_USABLE, LOT_WAITING, batchWaiting, type BatchRead, type LotRead } from '../links.js';
+import { LOT_USABLE, LOT_WAITING, batchStatusWords, batchWaiting, type BatchRead, type LotRead } from '../links.js';
 import { EDITION_NAME, type Edition } from '../../shared/engine/links.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
 import { SAMPLING_DETAILS, identityContainers, inProcessSpecRefusal, limitFor, sampledProblem, samplingPlan, limitText, limitWords, outOfTrend, purposeLimits, sampleOnly, testApplies, type SpecDoc, type SpecTest } from '../../shared/master/spec.js';
@@ -110,7 +110,7 @@ export const lotShown = (l: LotRead) => `MMS lot ${l.lotNumber}: ${l.materialCod
 const openOf = (results: Awaited<ReturnType<typeof sampleTestResults>>): string[] =>
   [...new Set(Object.values(results).flat().filter((a) => 'analysisId' in a && (a.status === 'in progress' || a.status === 'complete')).map((a) => a.analysisNo))];
 const reportedOn = (t: SpecTest, purpose: string, x: { value: string }): string => { try { return shownFigure(x.value, limitFor(t, purposeLimits(purpose))); } catch { return x.value; } };
-export const batchShown = (b: BatchRead) => `${b.edition ? EDITION_NAME[b.edition] : 'TrueBatch'} batch ${b.batchNumber}: ${b.productCode ?? '—'}${b.productName ? ` ${b.productName}` : ''}, ${b.status.replaceAll('_', ' ').toLowerCase()}${b.completedAt ? `, completed ${plantTimesIn(b.completedAt)}` : ''}${b.quantity ? `, ${String(b.quantity).replace(/^\d{4,}/, (n) => Number(n).toLocaleString('en-US'))} made` : ''}`;
+export const batchShown = (b: BatchRead) => `${b.edition ? EDITION_NAME[b.edition] : 'TrueBatch'} batch ${b.batchNumber}: ${b.productCode ?? '—'}${b.productName ? ` ${b.productName}` : ''}, ${batchStatusWords(b)}${b.completedAt ? `, completed ${plantTimesIn(b.completedAt)}` : ''}${b.quantity ? `, ${String(b.quantity).replace(/^\d{4,}/, (n) => Number(n).toLocaleString('en-US'))} made` : ''}`;
 
 async function loadSample(q: Sql | Tx, id: number): Promise<{ s: SampleRow; events: EventRow[] } | null> {
   const [s] = await q<SampleRow[]>`
@@ -365,7 +365,7 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
         } else {
           const t = read.value as BatchRead | null;
           if (!t) throw new SampleError(409, 'not_found', [`Batch ${lotNo} is not in TrueBatch.`]);
-          if (!batchWaiting(t)) throw new SampleError(409, 'not_waiting', [`Batch ${lotNo} is ${t.released ? 'already released' : t.status.toLowerCase().replaceAll('_', ' ')} in TrueBatch: a batch is sampled from production until it is released, never when rejected.`]);
+          if (!batchWaiting(t)) throw new SampleError(409, 'not_waiting', [`Batch ${lotNo} is ${t.released ? 'already released' : batchStatusWords(t)} in TrueBatch: a batch is sampled from production until it is released, never when rejected.`]);
           // A TrueBatch API batch is of a material (its API), any other of a product.
           const { of: kind, m } = await batchItem(app, t.edition, t.productCode);
           if (!m) throw new SampleError(409, 'unknown_item', [`${kind === 'material' ? 'Material' : 'Product'} ${t.productCode ?? '—'} of batch ${lotNo} is not in master data.`]);

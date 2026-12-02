@@ -141,7 +141,7 @@ function TakeDialog({ row, onDone, onCancel }: { row: Due['perBatch'][number] & 
         {batches?.link === 'ok' ? (
           <label>{row.frequency === 'per batch' ? 'Batch' : 'Taken during batch (if any)'}<select aria-label="Batch number" value={batch} onChange={(e) => setBatch(e.target.value)}>
             <option value="">{row.frequency === 'per batch' ? '(choose)' : '(none)'}</option>
-            {batches.batches.map((b) => <option key={`${b.edition}:${b.batchNumber}`} value={b.batchNumber}>{b.batchNumber} · {b.productCode ?? ''} · {b.status.toLowerCase().replaceAll('_', ' ')}</option>)}</select></label>
+            {batches.batches.map((b) => <option key={`${b.edition}:${b.batchNumber}`} value={b.batchNumber}>{b.batchNumber} · {b.productCode ?? ''} · {b.statusText ?? b.status.toLowerCase().replaceAll('_', ' ')}</option>)}</select></label>
         ) : row.frequency === 'per batch' && <label>Batch number (TrueBatch not answering: typed, a second person checks)<input aria-label="Batch number" value={batch} onChange={(e) => setBatch(e.target.value)} /></label>}
         {row.person && <label>Person sampled<input aria-label="Person sampled" value={person} onChange={(e) => setPerson(e.target.value)} /></label>}
         {(again || needReason) && <label>Taken already: why again<input aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} /></label>}

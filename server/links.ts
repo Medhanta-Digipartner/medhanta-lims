@@ -212,15 +212,20 @@ export const recruitmentClient = (l: Link) => ({
 export interface BatchRead {
   batchNumber: string; productCode: string | null; productName: string | null; status: string; completedAt: string | null;
   released: boolean; dataAsOf: string | null; quantity: string | null; edition?: Edition;
+  // Screen round 2 Dec 2026 (D3b): the status in TrueBatch's own words ("manufacturing complete", which status
+  // IN_PRODUCTION does not tell apart); null from an edition whose view has no status_text yet.
+  statusText?: string | null;
 }
+/** A batch's status as TrueBatch shows it: its own words when the edition gives them, else the status code in words. */
+export const batchStatusWords = (b: Pick<BatchRead, 'status' | 'statusText'>) => b.statusText || b.status.replaceAll('_', ' ').toLowerCase();
 type BatchRow = { batch_number: string; product_code: string | null; product_name: string | null; status: string; completed_at: string | null;
-  released: boolean | null; data_as_of: string | null; good_quantity: string | null; good_unit: string | null };
+  released: boolean | null; data_as_of: string | null; good_quantity: string | null; good_unit: string | null; status_text: string | null };
 const batchOf = (r: BatchRow, edition?: Edition): BatchRead => ({ batchNumber: r.batch_number, productCode: r.product_code, productName: r.product_name, status: r.status,
   completedAt: r.completed_at, released: r.released === true, dataAsOf: r.data_as_of, quantity: r.good_quantity ? `${r.good_quantity} ${r.good_unit ?? ''}`.trim() : null,
-  ...(edition ? { edition } : {}) });
-// product_name, good_quantity and good_unit through to_jsonb: null on a view from before they were appended.
+  statusText: r.status_text ?? null, ...(edition ? { edition } : {}) });
+// product_name, good_quantity, good_unit and status_text through to_jsonb: null on a view from before they were appended.
 const BATCH_COLS = `batch_number, product_code, to_jsonb(b) ->> 'product_name' as product_name, status, completed_at::text, released, data_as_of::text,
-  to_jsonb(b) ->> 'good_quantity' as good_quantity, to_jsonb(b) ->> 'good_unit' as good_unit`;
+  to_jsonb(b) ->> 'good_quantity' as good_quantity, to_jsonb(b) ->> 'good_unit' as good_unit, to_jsonb(b) ->> 'status_text' as status_text`;
 // A batch takes its release sample from production on (a bulk sampled at its QA hold, before packing; owner 19 Nov
 // 2026) until it is released; never a rejected or cancelled one.
 export const BATCH_DONE_WITH = ['REJECTED', 'CANCELLED', 'RELEASED'];

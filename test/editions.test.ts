@@ -66,6 +66,18 @@ describe('the batches of every TrueBatch production edition', () => {
     expect(r.json().requests.map((x: { lotNo: string; shown: string }) => [x.lotNo, x.shown.split(':')[0]])).toEqual([['TB26001', 'TrueBatch Tablets batch TB26001'], ['TL260004', 'TrueBatch Oral Liquids batch TL260004'],
       ['TLP260004', 'TrueBatch Oral Liquids Packing batch TLP260004']]);
   });
+
+  it('screen round 2 Dec 2026 (D3b): a batch reads with its status in TrueBatch\'s words when the edition gives them (status_text), else its status code in words', async () => {
+    await t.owner.unsafe(`alter table ${S.lq}.batch_fact_v1 add column status_text text; update ${S.lq}.batch_fact_v1 set status_text = 'manufacturing complete' where batch_number = 'TL260004'`);
+    try {
+      const r = await call(t.app, cookies.sampler!, 'GET', '/api/sample-requests');
+      const shown = (lot: string) => (r.json().requests as { lotNo: string; shown: string }[]).find((x) => x.lotNo === lot)?.shown;
+      expect(shown('TL260004')).toBe('TrueBatch Oral Liquids batch TL260004: LQ-001 Examplol syrup 125 mg/5 mL, manufacturing complete');
+      expect(shown('TB26001')).toMatch(/^TrueBatch Tablets batch TB26001: FG-001 Examplol 500 mg tablets, completed, completed /);
+    } finally {
+      await t.owner.unsafe(`alter table ${S.lq}.batch_fact_v1 drop column status_text`);
+    }
+  });
 });
 
 // Loop round 5 (1 Dec 2026, TI260034): the rooms a batch used, read from its edition's equipment_use_v1, so a per-batch
