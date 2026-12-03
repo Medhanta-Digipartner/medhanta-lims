@@ -8,7 +8,7 @@ import { analysisLink, go, plainError } from '../api-floor.js';
 import { SignDialog } from '../components/SignDialog.js';
 import { IssueDialog } from '../floor/IssueDialog.js';
 import { OOS_DEVIATION_ENDED, OOS_STATUS_WORDS, oosClosed, type OosAction } from '../../../shared/engine/oos.js';
-import { OOS_CHIP, OOS_LABEL, getOos, oosAction, type OosDetail, type OosEntry } from './api-oos.js';
+import { OOS_CHIP, OOS_LABEL, diveUrl, getOos, oosAction, type OosDetail, type OosEntry } from './api-oos.js';
 import '../designer/designer.css';
 import '../floor/floor.css';
 import '../release/release.css';
@@ -94,7 +94,8 @@ export function OosScreen({ me, id }: { me: Me; id: number }) {
 
       <Phase title="Phase I conclusion and review" sub="concluded by the analyst; reviewed by a supervisor who did no part of it">
         {d.conclusion ? <p className={d.conclusion.payload.labError ? 'notice' : 'notice info'}><b>{entryText(d.conclusion)}</b> · {by(d.conclusion)}</p> : !can('conclude-phase1') && <p className="muted">Not concluded yet.{d.status === 'phase I' && d.refusals['conclude-phase1'] ? ` ${d.refusals['conclude-phase1']}` : ''}</p>}
-        {can('conclude-phase1') && <ConcludePhase1 outside={o.outsideResultId !== null} onSave={(b) => run('conclude-phase1', b)} />}
+        {can('conclude-phase1') && <ConcludePhase1 outside={o.outsideResultId !== null} what={`Phase I of ${o.oosNo}: ${o.result.name} ${o.result.shown}`}
+          onSave={(b, proof) => run('conclude-phase1', { ...b, proof, contentHash: d.contentHash })} />}
         {d.events.filter((e) => e.kind === 'phase1_reviewed' || e.kind === 'phase1_returned').map((e) => (
           <p key={e.id} className={e.kind === 'phase1_reviewed' ? 'all-good' : 'notice'}>{ENTRY_WORDS[e.kind]}{e.payload.reason ? `: ${e.payload.reason}` : ''} · {by(e)}</p>))}
         {can('review') && <Signed meaning="reviewed" button="Sign: phase I reviewed" what={`Phase I of ${o.oosNo}: ${d.conclusion ? entryText(d.conclusion) : ''}`} why="Your signature means: you reviewed the checklist, the re-measurements and the conclusion of phase I and agree with them." onSign={(proof) => run('review', { proof, contentHash: d.contentHash })} />}
@@ -109,6 +110,7 @@ export function OosScreen({ me, id }: { me: Me; id: number }) {
               Deviation <b>{d.phase2.reference}</b>{d.phase2.typed ? ' (typed by hand)' : ''}{d.phase2.filed ? ' (filed in DIVE from this OOS)' : ''} · {d.phase2.link === 'ok' ? (d.phase2.deviation ? `${d.phase2.deviation.status.replaceAll('_', ' ')} in DIVE${d.phase2.deviation.title ? `: ${d.phase2.deviation.title}` : ''}` : 'not in DIVE') : 'DIVE does not answer now'}
               {d.phase2.typed && (d.phase2.checked ? ' · checked by a second person' : ' · waiting for a second person\'s check')}
             </p>)}
+          {can('phase2') && <RaiseInDive d={d} />}
           {can('phase2') && <Phase2Pick d={d} onSave={(reference) => run('phase2', { reference })} />}
           {can('check-phase2') && <div className="decide"><p className="why">Compare the number with the deviation record (or its paper copy). Confirm only if they agree.</p><button className="primary" onClick={() => run('check-phase2', {})}>Confirm the deviation number</button></div>}
         </Phase>
@@ -201,8 +203,9 @@ const Remeasure = ({ onSave }: { onSave: (b: { value: string; reference: string 
 // outside: an outside result's phase I is the contract lab's investigation report, its number and file (LIMS-22).
 const base64 = (bytes: Uint8Array) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 
-function ConcludePhase1({ outside, onSave }: { outside?: boolean; onSave: (b: object) => Promise<void> }) {
+function ConcludePhase1({ outside, what, onSave }: { outside?: boolean; what: string; onSave: (b: object, proof: string) => Promise<void> }) {
   const [lab, setLab] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
   const [cause, setCause] = useState('');
   const [reportNo, setReportNo] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -219,8 +222,35 @@ function ConcludePhase1({ outside, onSave }: { outside?: boolean; onSave: (b: ob
         <label className="inline"><input type="radio" name="lab" checked={lab === false} onChange={() => setLab(false)} /> No laboratory error found</label>
       </fieldset>
       {lab && <label>The assignable cause<input aria-label="The assignable cause" value={cause} onChange={(e) => setCause(e.target.value)} placeholder="e.g. pH meter calibrated with an expired buffer" /></label>}
-      <button className="primary" disabled={lab === null || (lab && !cause.trim()) || (outside && (!file || !reportNo.trim()))}
-        onClick={async () => void onSave({ ...(lab ? { labError: true, cause: cause.trim() } : { labError: false }), ...(await report()) })}>Conclude phase I</button>
+      {/* QL-7: the analyst signs the conclusion, as the supervisor signs the review. */}
+      <button className="big ok" disabled={lab === null || (lab && !cause.trim()) || (outside && (!file || !reportNo.trim()))}
+        onClick={() => setOpen(true)}>Sign: conclude phase I</button>
+      {open && (
+        <SignDialog meaning="performed" what={`${what} · ${lab ? `laboratory error: ${cause.trim()}` : 'no laboratory error found'}`} onCancel={() => setOpen(false)}
+          onSign={async ({ proof }) => { setOpen(false); await onSave({ ...(lab ? { labError: true, cause: cause.trim() } : { labError: false }), ...(await report()) }, proof); }} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * QL-6 (3 Dec 2026): phase II is raised in DIVE, where QA picks this OOS under "OOS from QLIMS" and its details fill the
+ * report; the deviation filed from it then shows here by itself. The DIVE deviations already open for this item, lot or
+ * analysis are listed, so a deviation is not raised twice.
+ */
+function RaiseInDive({ d }: { d: OosDetail }) {
+  const url = d.deviations.link === 'absent' ? null : diveUrl(window.location.hostname, window.location.protocol);
+  const open = d.deviations.list.filter((x) => !OOS_DEVIATION_ENDED.includes(x.status));
+  return (
+    <div className="decide">
+      <p className="why">
+        {url ? <a className="button primary" href={url} target="_blank" rel="noopener noreferrer">Raise a deviation in DIVE</a> : <b>Raise a deviation in DIVE.</b>}
+        {' '}In DIVE: Report a deviation, then pick <b>{d.oos.oosNo}</b> under “OOS from QLIMS”: its result, lot and analysis fill the report. The deviation filed from it shows here by itself.
+      </p>
+      {d.deviations.link === 'ok' && (open.length ? (<>
+        <p className="muted small">Open in DIVE for {d.oos.item.code}, lot {d.oos.lotNo} or analysis {d.oos.analysisNo}:</p>
+        <ul className="rv-list">{open.map((x) => <li key={x.number}><span><b>{x.number}</b> · {x.status.replaceAll('_', ' ')}{x.title ? ` · ${x.title}` : ''}</span></li>)}</ul>
+      </>) : <p className="muted small">No deviation is open in DIVE for {d.oos.item.code}, lot {d.oos.lotNo} or analysis {d.oos.analysisNo}.</p>)}
     </div>
   );
 }
@@ -231,7 +261,7 @@ function Phase2Pick({ d, onSave }: { d: OosDetail; onSave: (reference: string) =
   return (
     <div className="decide">
       {linked ? (
-        <label>Deviation in DIVE (those naming analysis {d.oos.analysisNo})
+        <label>Deviation in DIVE (those of {d.oos.item.code}, lot {d.oos.lotNo} or analysis {d.oos.analysisNo})
           <select aria-label="Phase II deviation" value={ref} onChange={(e) => setRef(e.target.value)}>
             <option value="">Pick the deviation filed for this OOS</option>
             {d.deviations.list.map((x) => <option key={x.number} value={x.number}>{x.number} · {x.status.replaceAll('_', ' ')}{x.title ? ` · ${x.title}` : ''}</option>)}

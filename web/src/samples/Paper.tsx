@@ -5,6 +5,8 @@ import { can, plantTime, type Me } from '../api.js';
 import { plainError } from '../api-floor.js';
 import { checkOutside, enterOutside, formEntry, formLink, issueForm, listForms, type FormRow, type ReducedBasis, type SampleDetail, type TestResult } from './api-samples.js';
 import { CERTIFICATE_FIELDS } from '../../../shared/engine/reduced.js';
+import { matches, searchWords } from '../components/paging.js';
+import { usePaged } from '../components/More.js';
 
 const base64 = (bytes: Uint8Array) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 export const FORM_WORDS: Record<FormRow['state'], string> = { issued: 'issued, not back yet', used: 'returned, transcribed', unused: 'returned unused', voided: 'voided' };
@@ -135,21 +137,26 @@ export function FormsPanel({ d, me, reload }: { d: SampleDetail; me: Me; reload:
 }
 
 /** The reconciliation list: every blank worksheet not back yet. */
-export function FormsNotBack({ onOpenSample }: { onOpenSample: (id: number) => void }) {
-  const [rows, setRows] = useState<FormRow[] | null>(null);
+export function FormsNotBack({ onOpenSample, q = '' }: { onOpenSample: (id: number) => void; q?: string }) {
+  const [all, setRows] = useState<FormRow[] | null>(null);
   useEffect(() => { listForms(true).then(setRows, () => setRows([])); }, []);
-  if (!rows?.length) return null;
+  // QL-9: the Samples page's search filters this list too; QL-10: a page at a time.
+  const words = searchWords(q);
+  const rows = (all ?? []).filter((f) => matches(words, f.formNo, f.methodCode, f.sampleNo, f.issuedByName, f.reason));
+  const page = usePaged(rows, q);
+  if (!rows.length) return null;
   return (
     <section className="dash-panel samples-waiting" aria-label="Paper worksheets not back">
       <div className="panel-head"><h2>Paper worksheets not back</h2><span className="pill">{rows.length}</span></div>
       <table className="masters"><tbody>
-        {rows.map((f) => (
+        {page.rows.map((f) => (
           <tr key={f.id} className="clickable" onClick={() => onOpenSample(f.sampleId)}>
             <td><b>{f.formNo}</b><span className="cell-sub">{f.methodCode} version {f.versionNo}</span></td>
             <td>{f.sampleNo}</td><td>{f.issuedByName}<span className="cell-sub">{plantTime(f.issuedAt)}</span></td><td>{f.reason}</td>
           </tr>
         ))}
       </tbody></table>
+      {page.more}
     </section>
   );
 }

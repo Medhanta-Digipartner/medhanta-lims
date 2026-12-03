@@ -5,6 +5,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { plainError } from '../api-floor.js';
 import { api } from '../api.js';
 import { PROVIDER_NAME, type LinkState } from '../../../shared/engine/links.js';
+import { matches, searchWords } from '../components/paging.js';
+import { usePaged } from '../components/More.js';
 
 export interface LabRequestRow {
   edition: string; editionName: string; requestId: string; batchNo: string; productCode: string; stageTitle: string | null; stepTitle: string | null;
@@ -14,25 +16,28 @@ export interface LabRequestRow {
 const listRequests = () => api<{ link: LinkState; requests: LabRequestRow[] }>('GET', '/api/lab-requests');
 const makeSample = (b: { edition: string; requestId: string; quantity: string }) => api<{ id: number; sampleNo: string }>('POST', '/api/samples/in-process', b);
 
-export function InProcessRequests({ onOpenSample }: { onOpenSample: (id: number) => void }) {
+export function InProcessRequests({ onOpenSample, q = '' }: { onOpenSample: (id: number) => void; q?: string }) {
   const [data, setData] = useState<{ link: LinkState; requests: LabRequestRow[] } | null>(null);
   const [picked, setPicked] = useState<LabRequestRow | null>(null);
   const [error, setError] = useState('');
   const load = () => { listRequests().then(setData, (e) => setError(plainError(e))); };
   useEffect(load, []);
-  const open = (data?.requests ?? []).filter((r) => !r.sample);
+  // QL-9: the Samples page's search filters this list too; QL-10: a page at a time.
+  const words = searchWords(q);
+  const open = (data?.requests ?? []).filter((r) => !r.sample && matches(words, r.batchNo, r.productCode, r.editionName, r.requestId, r.stageTitle, r.stepTitle, r.tests.map((t) => t.label)));
+  const page = usePaged(open, q);
   return (
     <section className="dash-panel samples-waiting" aria-label="In-process requests">
       <div className="panel-head"><h2>In-process requests</h2><span className="pill">{open.length}</span></div>
       {error && <p className="notice" role="alert">{error}</p>}
       {data === null ? <div className="skel skel-block" /> : data.link !== 'ok' ? (
         <p className="muted">{PROVIDER_NAME.truebatch} {data.link === 'down' ? 'does not answer now' : 'is not linked'}: in-process samples are made from its requests when it answers.</p>
-      ) : open.length === 0 ? <p className="muted">No open request.</p> : (
+      ) : open.length === 0 ? <p className="muted">{words.length ? 'No open request matches the search.' : 'No open request.'}</p> : (
         <div className="table-wrap">
           <table className="masters" aria-label="Open in-process requests">
             <thead><tr><th>Batch</th><th>Step</th><th>Tests</th><th>Specification</th><th /></tr></thead>
             <tbody>
-              {open.map((r) => (
+              {page.rows.map((r) => (
                 <tr key={`${r.edition}:${r.requestId}`}>
                   <td><b>{r.batchNo}</b><span className="cell-sub">{r.productCode} · {r.editionName}</span></td>
                   <td>{[r.stageTitle, r.stepTitle].filter(Boolean).join(' › ')}<span className="cell-sub">requested {r.requestedShown}</span></td>
@@ -43,6 +48,7 @@ export function InProcessRequests({ onOpenSample }: { onOpenSample: (id: number)
               ))}
             </tbody>
           </table>
+          {page.more}
         </div>
       )}
       {picked && <TakeDialog r={picked} onCancel={() => setPicked(null)} onDone={(id) => { setPicked(null); load(); onOpenSample(id); }} />}

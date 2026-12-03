@@ -45,8 +45,15 @@ export function askedFields(doc: MasterDoc, block: Block, settings: Record<strin
       return true;
     });
   }
+  // QL-2 (3 Dec 2026): a loss on drying whose method asks for constant mass (its largest change is set) needs two
+  // weighings after: the second is not "if it applies" (one of them may be the dry-to-constant-mass step's, `dried`).
+  if (block.id === 'loss-on-drying' && isSet(settings.maxChange)) {
+    const need = isSet(settings.dried) ? ['after1'] : ['after1', 'after2'];
+    return block.fields.map((f) => (need.includes(f.name) ? { ...f, optional: false, label: f.name === 'after2' ? 'Container with the sample, after (again: the method asks for constant mass)' : f.label } : f));
+  }
   return block.fields;
 }
+const isSet = (v: unknown) => v !== undefined && v !== null && v !== '';
 /** Where a step instance is, in words: "Granulation › Dry to an LOD limit (round 2)". */
 export function stepLabel(doc: MasterDoc, k: StepKey): string {
   const s = doc.stages[k.stage];
@@ -224,7 +231,10 @@ export function doneProblems(doc: MasterDoc, v: StepView, now: Date): string[] {
   const block = st && findBlock(st.block);
   if (!st || !block) return ['This step has no block'];
   const p: string[] = [];
-  for (const f of [...block.fields, ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
+  // The fields as the step asks them (QL-2: the weighings constant mass needs).
+  const asked = askedFields(doc, block, st.settings);
+  const fields = block.fields.map((f) => asked.find((a) => a.name === f.name) ?? f);
+  for (const f of [...fields, ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
   for (const r of Object.values(v.results)) if (!r.ok) p.push(r.message);
   // A value of the lot (its label date, "released", a certificate value) recorded before the step's current lot is the
   // previous lot's: recorded again for this lot before the step is signed (a lot typed by hand after another lot).

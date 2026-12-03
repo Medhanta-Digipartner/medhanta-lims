@@ -247,7 +247,9 @@ export function testStates(spec: SpecDoc, purpose: string, results: Record<strin
         // result_v1's end: the units' results (BU, CU), what the figure is, the TrueBatch in-process field answered.
         ...(r.result.individual ? { individual: r.result.individual } : {}), ...(r.result.figure && r.result.figure !== 'result' ? { figure: r.result.figure } : {}),
         ...(t.ipcField ? { ipcField: t.ipcField } : {}),
-        ...(each ? { containers: perContainer } : {}), ...(r.outside ? { outsideLab: r.outside.certificate ? `supplier's certificate (${r.outside.lab})` : r.outside.lab, report: { file: r.outside.fileName, sha256: r.outside.sha256 },
+        // QL-3 (3 Dec 2026): each container's own result, for the certificate (not only the one shown).
+        ...(each ? { containers: perContainer, each: each.map((a, i) => ({ container: i + 1, analysisNo: a?.analysisNo ?? null,
+          figure: a?.result ? roundedOf(a.result) : null, ...(a?.result?.pass !== undefined ? { pass: a.result.pass } : {}) })) } : {}), ...(r.outside ? { outsideLab: r.outside.certificate ? `supplier's certificate (${r.outside.lab})` : r.outside.lab, report: { file: r.outside.fileName, sha256: r.outside.sha256 },
           ...(r.outside.certificate ? { certificate: { manufacturer: r.outside.lab } } : {}) } : {}) } : null,
     };
   });
@@ -654,7 +656,9 @@ export function sampleRoutes(app: FastifyInstance, sql: Sql) {
     const approved = l?.events.find((e) => e.kind === 'approved');
     if (!l || !approved) return reply.code(404).send({ error: 'not_found', message: 'A certificate is issued only for an approved sample.' });
     const [v] = await sql<{ versionNo: number; doc: SpecDoc }[]>`select version_no as "versionNo", doc from master_versions where id = ${l.s.specVersionId}`;
-    const def = coaDoc({ sample: l.s, spec: v!.doc, specVersion: v!.versionNo, decision: approved }, req.user!.fullName, new Date(), app.demo);
+    // QL-3: the supplier's batch of a material lot, as the sample recorded it (pulled from MMS at registration), else read now.
+    const supplier = await shownSupplierBatch(app, sql, l.s).catch(() => null);
+    const def = coaDoc({ sample: l.s, spec: v!.doc, specVersion: v!.versionNo, decision: approved, supplierBatch: supplier?.batch ?? null }, req.user!.fullName, new Date(), app.demo);
     return sendPdf(reply, `coa-${String(approved.payload.coaNo ?? l.s.sampleNo)}`, await render(def));
   });
 

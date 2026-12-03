@@ -12,12 +12,25 @@ import { pageFrame, plant, runs } from './pdf.js';
 
 interface Decided { key: string; name: string; value: string; unit: string; shown: string; reported?: string; pass?: boolean; limit: string; method: string; analysisNo: string; reviewedAt?: string | null;
   // LIMS-08: an identity tested on each of this many containers; LIMS-22: done by an outside lab, with its report.
-  containers?: number; outsideLab?: string; report?: { file: string; sha256: string };
+  containers?: number; outsideLab?: string;
+  // QL-3: each container's result (decisions made since 3 Dec 2026; older ones name the number of containers only).
+  each?: { container: number; analysisNo: string | null; figure: string | null; pass?: boolean }[]; report?: { file: string; sha256: string };
   // LIMS-09: taken from the supplier's certificate of a lot tested on it.
   certificate?: { manufacturer: string };
   // The units' results behind it (BU, CU) and what the figure is.
   individual?: string[]; figure?: 'AV' | 'mean' }
-export interface CoaInput { sample: SampleRow; spec: SpecDoc; specVersion: number; decision: EventRow }
+export interface CoaInput { sample: SampleRow; spec: SpecDoc; specVersion: number; decision: EventRow; supplierBatch?: string | null }
+
+/**
+ * QL-3 (3 Dec 2026): an identity tested container by container, as the certificate gives it: each container's result
+ * ("container 1: 99.1 %; container 2: 98.7 %"), or, for a decision kept before each was recorded with it, that it
+ * complies in every container ("Complies, each of 2 containers"); a failing one is named.
+ */
+export function containerFigure(r: { containers?: number; each?: { container: number; figure: string | null; pass?: boolean }[]; pass?: boolean }, figure: string): string {
+  if (!r.containers) return figure;
+  if (r.each?.length) return r.each.map((x) => `container ${x.container}: ${x.figure ?? 'no result'}${x.pass === false ? ' (fails)' : ''}`).join('; ');
+  return r.pass === false ? `${figure} (one of ${r.containers} containers)` : r.pass ? `Complies, each of ${r.containers} containers` : `${figure} (each of ${r.containers} containers)`;
+}
 
 const small = (text: string, extra: Record<string, unknown> = {}): Content => ({ text: runs(text), fontSize: 8, ...extra }) as Content;
 const th = (text: string): Content => ({ text, fontSize: 8, bold: true, fillColor: '#eef1f4' });
@@ -73,6 +86,8 @@ export function coaDoc(c: CoaInput, by: string, printedAt = new Date(), demo = f
     { table: { widths: [95, '*', 95, '*'], body: [
       [th(s.item.of === 'material' ? 'Material' : s.item.of === 'room' ? 'Room' : s.item.of === 'water' ? 'Water system' : 'Product'), small(`${s.item.code} · ${s.item.name}`),
         th(s.item.of === 'material' ? 'Lot' : s.item.of === 'room' || s.item.of === 'water' ? 'Point' : 'Batch'), small(s.lotNo, { bold: true })],
+      // QL-3: the supplier's (manufacturer's) batch of a material lot, pulled from MMS.
+      ...(c.supplierBatch ? [[th('Supplier\'s batch'), small(c.supplierBatch, { bold: true }), th(''), small('')]] : []),
       [th('Sample'), small(`${s.sampleNo} (${s.purpose}), ${s.quantity}`), th('Source'), small(isHand(s.source) ? 'typed by hand (link not available), checked by a second person' : plantTimesIn(plainSource(s.source.shown)))],
       [th('Specification'), small(`${h.number}, version ${c.specVersion}`), th('Pharmacopoeia'), small(`${h.pharmacopoeia}${h.edition ? ` ${h.edition}` : ''}${h.market ? ` · market ${h.market}` : ''}`)],
     ] }, layout: 'lightHorizontalLines' },
@@ -80,7 +95,7 @@ export function coaDoc(c: CoaInput, by: string, printedAt = new Date(), demo = f
     { table: { headerRows: 1, widths: [110, 70, '*', 90, 50], body: [
       [th('Test'), th('Method'), th('Limit'), th('Result'), th('')],
       ...results.map((r) => [small(r.name, { bold: true }), small(r.certificate ? `SUPPLIER'S CERTIFICATE: ${r.certificate.manufacturer}\ncertificate ${r.analysisNo}` : r.outsideLab ? `OUTSIDE LAB: ${r.outsideLab}\nreport ${r.analysisNo}` : `${r.method}\n${r.analysisNo}`),
-        small(r.limit || '—'), small(`${figure(r)}${r.containers ? ` (each of ${r.containers} containers)` : ''}`, { bold: true }),
+        small(r.limit || '—'), small(containerFigure(r, figure(r)), { bold: true }),
         small(r.pass === false ? 'FAILS' : r.pass ? 'Complies' : 'Reported', { bold: true, color: r.pass === false ? RED : undefined })]),
     ] }, layout: 'lightHorizontalLines' },
     small('Every result above was reviewed by a second person with its audit trail before this decision.', { margin: [0, 6, 0, 0], color: '#555555' }),

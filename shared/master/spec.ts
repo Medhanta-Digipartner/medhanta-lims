@@ -401,3 +401,32 @@ export function outOfTrend(t: SpecTest, value: string, unit: string): boolean {
   const r = c1WithinLimits({ value: { value, unit }, limit: t.trendLimit });
   return r.ok && r.check?.pass === false;
 }
+
+// ---- QL-4 (3 Dec 2026): a specification not saved yet says what is missing in plain words, never a raw field error.
+const HEADER_WORDS: Record<string, string> = {
+  number: 'Give the specification number', pharmacopoeia: 'Give the pharmacopoeia (IP, BP, Ph. Eur., USP, Ph. Int. or In-house)',
+  edition: 'Shorten the edition', market: 'Shorten the market', reserveQuantity: 'Give the reserve quantity with its unit, e.g. 60 tablets',
+  itemId: 'Pick the material or product', code: 'Pick the material or product', name: 'Pick the material or product', type: 'Pick the type',
+};
+const TEST_WORDS: Record<string, string> = {
+  name: 'name the test', method: 'pick its method', result: 'pick the method\'s result', limitType: 'pick the limit type',
+  limit: 'give its limit as numbers with the unit', shelfLifeLimit: 'give its shelf-life limit as numbers with the unit',
+  trendLimit: 'give its trend limit as numbers with the unit', conforms: 'shorten what the result must show', values: 'give the values the method asks for',
+  use: 'pick what the test is for', ipcField: 'pick the in-process field',
+};
+/** One problem of a specification draft in plain words, from its path in the document ("tests.0.name" → "Test 1: name the test"). */
+export function specIssueText(path: readonly PropertyKey[], doc?: { tests?: readonly { name?: string }[] }): string {
+  const [where, a, b] = path.map(String);
+  if (where === 'tests' && a !== undefined && /^\d+$/.test(a)) {
+    const n = Number(a);
+    const named = doc?.tests?.[n]?.name?.trim();
+    return `${named ? `Test ${n + 1} (${named})` : `Test ${n + 1}`}: ${TEST_WORDS[b ?? ''] ?? 'complete it'}.`;
+  }
+  if (where === 'header') {
+    if (a === 'sampling') return 'Sampling plan: pick the plan, and keep each detail short.';
+    if (a === 'reducedTesting') return b === 'months' ? 'Reduced testing: a full test at least every 1 to 36 months.' : 'Reduced testing: a full test every 2 to 50 lots.';
+    return `${HEADER_WORDS[a ?? ''] ?? 'Complete the specification\'s header'}.`;
+  }
+  if (where === 'tests') return 'A specification has at most 100 tests.';
+  return 'Complete the specification.';
+}

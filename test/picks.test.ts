@@ -78,6 +78,21 @@ describe('machine pickers on the demo master-data types', () => {
     expect(roomRefusal(stage, ROOMS[2]!)).toBeNull();
   });
 
+  it('QL-1 a stage that allows "QC" offers the oven of the wet chemistry laboratory (the chemistry laboratories, not microbiology or stability)', () => {
+    const stage = { ...stages[0]!, roomTypes: ['QC'] };
+    const rooms = [...ROOMS, { code: 'RM-604', area: 'Wet chemistry' }, { code: 'RM-603', area: 'Stability' }];
+    const oven = field('loss-on-drying', 'oven');
+    expect(machineRefusal(stage, oven, { code: 'EQQ-HAO-01', type: 'Hot air oven', room: 'RM-604' }, rooms)).toBeNull();
+    expect(machineRefusal(stage, oven, { code: 'EQQ-MFN-01', type: 'Muffle furnace', room: 'RM-604' }, rooms)).toBeNull();
+    expect(roomRefusal(stage, { code: 'RM-603', area: 'Stability' })).toBe('RM-603 is not one of the rooms this stage allows (QC)');
+    expect(roomRefusal({ ...stage, roomTypes: ['qc laboratory'] }, { code: 'RM-604', area: 'Wet chemistry' })).toBeNull();
+    // Still refused: a production room, and microbiology (a method names it itself).
+    expect(roomRefusal(stage, ROOMS[0]!)).toBe('RM-101 is not one of the rooms this stage allows (QC)');
+    expect(roomRefusal(stage, ROOMS[3]!)).toBe('RM-601 is not one of the rooms this stage allows (QC)');
+    // A stage that names one room only is not widened.
+    expect(roomRefusal({ ...stage, roomTypes: ['RM-110'] }, { code: 'RM-604', area: 'Wet chemistry' })).not.toBeNull();
+  });
+
   it('LIMS-12 an empty machine picker says why: where the machines of its type stand, or that master data has none (17 Nov 2026 run, F17)', () => {
     const stage = { ...stages[0]!, roomTypes: ['RM-112'] };
     const tester = field('disintegration', 'machine');

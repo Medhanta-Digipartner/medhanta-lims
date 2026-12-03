@@ -323,10 +323,10 @@ describe('on the server', () => {
     const oos = async (who = 'qaoos') => (await as(who, 'GET', `/api/oos/${o!.id}`)).json() as { status: string; contentHash: string; oos: { analysisNo: string }; original: { status: string } | null; refusals: Record<string, string | null> };
     expect((await oos()).oos.analysisNo).toBe('DAS-2026-300');
     expect((await oos('analyst')).refusals.checklist).toBe('Phase I of an outside lab\'s result is the contract lab\'s own investigation: record its report.');
-    expect((await as('analyst', 'POST', `/api/oos/${o!.id}/conclude-phase1`, { labError: true, cause: 'Wrong buffer' })).json().problems).toEqual(['Attach the contract lab\'s investigation report with its number.']);
+    expect((await as('analyst', 'POST', `/api/oos/${o!.id}/conclude-phase1`, { labError: true, cause: 'Wrong buffer', proof: proofFor('analyst'), contentHash: (await oos('analyst')).contentHash })).json().problems).toEqual(['Attach the contract lab\'s investigation report with its number.']);
     const inv = Buffer.from('%PDF-1.4 contract lab investigation');
     const c = await as('analyst', 'POST', `/api/oos/${o!.id}/conclude-phase1`, { labError: true, cause: 'The contract lab calibrated the pH meter with an expired buffer',
-      report: { reportNo: 'DAS-INV-26-012', file: { name: 'DAS-INV-26-012.pdf', content: inv.toString('base64') } } });
+      report: { reportNo: 'DAS-INV-26-012', file: { name: 'DAS-INV-26-012.pdf', content: inv.toString('base64') } }, proof: proofFor('analyst'), contentHash: (await oos('analyst')).contentHash });
     expect(c.statusCode, c.body).toBe(200);
     const [ev] = await t.owner<{ payload: { report: object } }[]>`select payload from oos_events where oos_id = ${o!.id} and kind = 'phase1_concluded'`;
     expect(ev!.payload.report).toEqual({ reportNo: 'DAS-INV-26-012', fileName: 'DAS-INV-26-012.pdf', size: inv.length, sha256: createHash('sha256').update(inv).digest('hex') });
@@ -375,7 +375,15 @@ describe('on the server', () => {
     expect(a!.container).toBe(2);
     const s = (await loadSampleRow(t.sql, sid))!;
     const [ev] = await t.owner`select e.id::int, e.kind, e.payload, e.person_id::int as person, 'QCUSER' as "personName", e.at, null as signature from sample_events e where e.sample_id = ${sid} and e.kind = 'approved'`;
-    expect(pdfText(coaDoc({ sample: s, spec: spec(), specVersion: 1, decision: ev as never }, 'VIEWER'))).toContain('6.0 (each of 3 containers)');
+    // QL-3 (3 Dec 2026): the certificate gives each container's result, and the supplier's batch pulled from MMS.
+    const text = pdfText(coaDoc({ sample: s, spec: spec(), specVersion: 1, decision: ev as never, supplierBatch: 'SUP-B-77' }, 'VIEWER'));
+    expect(text).toMatch(/container 1: 6\.0[^;]*; container 2: 6\.0[^;]*; container 3: 6\.0/);
+    expect(text).toContain('Supplier\'s batch');
+    expect(text).toContain('SUP-B-77');
+    // A decision kept before each container's result was recorded with it: complies in every container.
+    const old = { ...(ev as { payload: { results: Record<string, unknown>[] } }) };
+    old.payload = { ...old.payload, results: old.payload.results.map(({ each: _, ...r }) => r) };
+    expect(pdfText(coaDoc({ sample: s, spec: spec(), specVersion: 1, decision: old as never }, 'VIEWER'))).toMatch(/Complies, each of 3 containers|6\.0 \(each of 3 containers\)/);
   });
 
   it('LIMS-10 the worksheet record of a sample\'s analysis names the sample, its lot, the container tested and the specification version and tests', async () => {
@@ -421,7 +429,8 @@ describe('on the server', () => {
     // LIMS-21: a decision kept before `reported` existed, whose worked line has no "= figure": the CoA rounds the value as
     // the specification's limit is written (found on the demo: COA2600001 showed the full-precision loss on drying).
     const e0 = ev!; const before = { ...e0, payload: { ...e0.payload, results: e0.payload.results.map((r: Record<string, unknown>) => r.key === 'id'
-      ? { ...r, reported: undefined, value: '6.249604474630443', shown: 'Reading 6.249604474630443 after no further change (stop repeating)' } : r) } };
+      // (QL-3: as a decision of one container, whose figure the certificate shows; per container it gives each one's.)
+      ? { ...r, containers: undefined, each: undefined, reported: undefined, value: '6.249604474630443', shown: 'Reading 6.249604474630443 after no further change (stop repeating)' } : r) } };
     const old = pdfText(coaDoc({ sample: s, spec: spec(), specVersion: 1, decision: before as never }, 'VIEWER'));
     expect(old).toContain('6.2');
     expect(old).not.toContain('6.2496');

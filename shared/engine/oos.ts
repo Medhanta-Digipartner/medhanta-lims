@@ -119,11 +119,12 @@ export function checklistProblems(a: Answers): string[] {
 }
 
 export type OosAction = 'checklist' | 'plan' | 'remeasure' | 'conclude-phase1' | 'return' | 'review' | 'phase2' | 'check-phase2' | 'conclude';
-export const OOS_ACTIONS: Record<OosAction, { event: OosEventKind; permissions: readonly string[]; meaning?: 'reviewed' | 'oos_approved' }> = {
+export const OOS_ACTIONS: Record<OosAction, { event: OosEventKind; permissions: readonly string[]; meaning?: 'performed' | 'reviewed' | 'oos_approved' }> = {
   checklist: { event: 'checklist', permissions: ['lims.analysis.perform'] },
   plan: { event: 'plan', permissions: ['lims.analysis.perform'] },
   remeasure: { event: 'remeasured', permissions: ['lims.analysis.perform'] },
-  'conclude-phase1': { event: 'phase1_concluded', permissions: ['lims.analysis.perform'] },
+  // QL-7 (3 Dec 2026): the analyst signs the phase I conclusion.
+  'conclude-phase1': { event: 'phase1_concluded', permissions: ['lims.analysis.perform'], meaning: 'performed' },
   return: { event: 'phase1_returned', permissions: ['lims.analysis.review', 'lims.oos.approve'] },
   review: { event: 'phase1_reviewed', permissions: ['lims.analysis.review'], meaning: 'reviewed' },
   phase2: { event: 'phase2', permissions: ['lims.analysis.review', 'lims.oos.approve'] },

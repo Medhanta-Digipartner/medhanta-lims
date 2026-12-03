@@ -244,7 +244,7 @@ describe('stability evaluation on the server', () => {
     const act = async (who: string, action: string, body: object = {}, signed?: boolean) =>
       ok(as(who, 'POST', `/api/oos/${oos.id}/${action}`, { ...body, ...(signed ? { proof: proofFor(who), contentHash: (await get(who)).contentHash } : {}) }));
     await act('analyst', 'checklist', { answers: yes });
-    await act('analyst', 'conclude-phase1', { labError: false });
+    await act('analyst', 'conclude-phase1', { labError: false }, true);
     await act('supervisor', 'review', {}, true);
     const an = samples['B26103:acc:6']!.analysisNo;
     await t.owner.unsafe(`insert into ${S.dv}.deviation_v1 (number, status, batch, batch_norm, title, closed_at) values ('DEV-26-0400', 'closed', '${an}', '${an.toLowerCase()}', 'Phase II', now())`);

@@ -7,7 +7,7 @@ import { ApiError, api, can, type Me } from '../api.js';
 import { getProblems, getSpec, getVersion, listMasters, saveSpec, STATE_CHIP, STATE_LABEL, type MasterRow, type SpecVersion } from '../api-designer.js';
 import { blocking, type Problem } from '../../../shared/master/checks.js';
 import type { Limit, MasterDoc } from '../../../shared/master/schema.js';
-import { LIMIT_TYPES, SAMPLING_DETAILS, resultsOf, specNames, specSchema, TEST_USES, type SpecDoc, type SpecTest } from '../../../shared/master/spec.js';
+import { LIMIT_TYPES, SAMPLING_DETAILS, resultsOf, specIssueText, specNames, specSchema, TEST_USES, type SpecDoc, type SpecTest } from '../../../shared/master/spec.js';
 import { CheckPanel } from '../designer/CheckPanel.js';
 import { Review } from '../designer/Review.js';
 import { newKey, placeOf, unitsOf, unitLabel } from '../designer/model.js';
@@ -50,7 +50,8 @@ export function SpecEditor({ me, versionId, onBack, onOpen }: { me: Me; versionI
   const editable = v?.state === 'draft' && can(me, 'master.author');
   const persist = async (d: SpecDoc) => {
     const p = specSchema.safeParse(d);
-    if (!p.success) return setSave({ kind: 'invalid', message: p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`)[0]! });
+    // QL-4: what is missing, in plain words ("Test 2: name the test"); saved as soon as it is given.
+    if (!p.success) return setSave({ kind: 'invalid', message: specIssueText(p.error.issues[0]!.path, d) });
     setSave({ kind: 'saving' });
     try {
       await saveSpec(versionId, p.data);
@@ -86,7 +87,7 @@ export function SpecEditor({ me, versionId, onBack, onOpen }: { me: Me; versionI
           {([['tests', 'Tests'], ['review', 'Review and approval']] as const).map(([k, label]) => (
             <button key={k} className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={async () => { if (k === 'review') await flush(); setTab(k); }}>{label}</button>))}
           {editable && <span className={`save save-${save.kind}`} role="status">
-            {save.kind === 'saved' ? 'All changes saved' : save.kind === 'saving' ? 'Saving…' : save.kind === 'pending' ? 'Changes not saved yet' : `Not saved: ${'message' in save ? save.message : ''}`}</span>}
+            {save.kind === 'saved' ? 'All changes saved' : save.kind === 'saving' ? 'Saving…' : save.kind === 'pending' ? 'Changes not saved yet' : 'message' in save ? `${save.kind === 'invalid' ? 'Not saved yet' : 'Not saved'}: ${save.message}` : ''}</span>}
         </nav>
       </div>
       <div className="designer">

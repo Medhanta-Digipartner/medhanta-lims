@@ -11,9 +11,23 @@ export interface PickRoom { code: string; area?: string | null }
 const among = (list: readonly string[], x: string | null | undefined) => list.some((a) => a.toLowerCase() === (x ?? '').toLowerCase());
 export const isBalance = (f: BlockField) => !!f.types?.includes('balance');
 
+/**
+ * The quality control laboratories by master data's room areas (QL-1, 3 Dec 2026): a stage that allows "QC" (or "QC
+ * laboratory") runs in any of them. Master data files the QC rooms under their own areas (the hot air oven and the
+ * muffle furnace stand in the wet chemistry laboratory, area "Wet chemistry"), while the methods name the department.
+ */
+// The chemistry laboratories only: microbiology, radio QC, stability and spray testing are rooms of their own (their own
+// containment or storage), which a method names itself.
+export const QC_LAB_AREAS = ['QC', 'QC laboratory', 'Wet chemistry', 'Instrument laboratory', 'Instrument room'] as const;
+const QC_NAMES = ['QC', 'QC laboratory'];
+/** The room areas and codes a stage allows, with every QC laboratory when it allows "QC". */
+const allowedRooms = (stage: Stage): readonly string[] =>
+  stage.roomTypes.some((a) => among(QC_NAMES, a)) ? [...stage.roomTypes, ...QC_LAB_AREAS] : stage.roomTypes;
+
 /** Why a room is not one the stage allows; null when it is. */
 export function roomRefusal(stage: Stage, r: PickRoom): string | null {
-  return !stage.roomTypes.length || among(stage.roomTypes, r.area) || among(stage.roomTypes, r.code) ? null
+  const allowed = allowedRooms(stage);
+  return !stage.roomTypes.length || among(allowed, r.area) || among(stage.roomTypes, r.code) ? null
     : `${r.code} is not one of the rooms this stage allows (${stage.roomTypes.join(', ')})`;
 }
 

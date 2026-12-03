@@ -223,7 +223,7 @@ describe('LIMS-38 a positive sterility test on the server', () => {
     expect((await conclude('qalead', { outcome: 'invalidated', reason: 'Probable contamination', retests: 1 })).statusCode).toBe(409);
     const all = Object.fromEntries(OOS_CHECKLIST.map(([k]) => [k, { yes: true }]));
     await ok(as('micro', 'POST', `/api/oos/${id}/checklist`, { answers: { ...all, equipment: { yes: false, comment: 'EM of the isolator during the test: glove print 3 CFU, same organism as found in the FTM canister' } } }));
-    await ok(as('micro', 'POST', `/api/oos/${id}/conclude-phase1`, { labError: true, cause: 'Isolator glove contamination during the test (EM glove print, same organism)' }));
+    await ok(as('micro', 'POST', `/api/oos/${id}/conclude-phase1`, { labError: true, cause: 'Isolator glove contamination during the test (EM glove print, same organism)', proof: proofFor('micro'), contentHash: (await get('micro')).contentHash }));
     // The supervisor reviews phase I (signature "reviewed"); only then QA, with lims.oos.approve, invalidates it.
     expect((await conclude('supervisor', { outcome: 'invalidated', reason: 'x' })).statusCode).toBe(401);
     await ok(as('supervisor', 'POST', `/api/oos/${id}/review`, { proof: proofFor('supervisor'), contentHash: (await get('supervisor')).contentHash }));

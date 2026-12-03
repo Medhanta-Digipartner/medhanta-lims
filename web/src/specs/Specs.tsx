@@ -3,8 +3,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, can, plantTime, type Me } from '../api.js';
 import { createSpec, listSpecs, loadMasterData, newVersion, STATE_CHIP, STATE_LABEL, type MasterData, type SpecRow } from '../api-designer.js';
-import { SPEC_TYPES, specSchema, type SpecDoc } from '../../../shared/master/spec.js';
+import { SPEC_TYPES, specIssueText, specSchema, type SpecDoc } from '../../../shared/master/spec.js';
 import { Picker } from '../designer/ui.js';
+import { matches, searchWords } from '../components/paging.js';
+import { usePaged } from '../components/More.js';
 import { SpecEditor } from './SpecEditor.js';
 import '../designer/designer.css';
 
@@ -22,9 +24,11 @@ export function Specs({ me }: { me: Me }) {
     loadMasterData().then(setMd, (e: Error) => setError(e.message));
   }, []);
 
+  // QL-10: a page at a time (the hook comes before the editor's early return).
+  const words = searchWords(q);
+  const shown = (rows ?? []).filter((r) => matches(words, r.header.number, r.header.code, r.header.name, r.header.type, STATE_LABEL[r.state], r.header.pharmacopoeia));
+  const page = usePaged(shown, q);
   if (open !== null) return <SpecEditor me={me} versionId={open} onBack={() => { setOpen(null); void load(); }} onOpen={setOpen} />;
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = (rows ?? []).filter((r) => words.every((w) => `${r.header.number} ${r.header.code} ${r.header.name} ${r.header.type}`.toLowerCase().includes(w)));
   const pending = (masterId: number) => rows?.some((r) => r.masterId === masterId && ['draft', 'in_review', 'approved'].includes(r.state));
   const addVersion = async (r: SpecRow) => {
     try { setOpen((await newVersion(r.masterId)).id); } catch (e) { setError(e instanceof ApiError ? e.message : String(e)); }
@@ -39,7 +43,7 @@ export function Specs({ me }: { me: Me }) {
         {author && <button className="primary" onClick={() => setCreating(true)} disabled={!md}>New specification</button>}
       </div>
       {error && <p className="notice">{error}</p>}
-      <input className="search" placeholder="Search by number, code, name or type" aria-label="Search specifications" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="search" placeholder="Search by number, code, name, type or state" aria-label="Search specifications" value={q} onChange={(e) => setQ(e.target.value)} />
       {rows === null ? <div className="skel skel-block" /> : !rows.length ? (
         <div className="card placeholder"><p>No specifications yet.{author && ' Start with New specification.'}</p></div>
       ) : (
@@ -47,7 +51,7 @@ export function Specs({ me }: { me: Me }) {
           <table className="masters">
             <thead><tr><th>Specification</th><th>For</th><th>Type</th><th>Version</th><th>State</th><th>Written by</th><th /></tr></thead>
             <tbody>
-              {shown.map((r) => (
+              {page.rows.map((r) => (
                 <tr key={r.id} className="clickable" onClick={() => setOpen(r.id)}>
                   <td><b>{r.header.number}</b><span className="cell-sub">{r.header.pharmacopoeia}{r.header.market ? ` · ${r.header.market}` : ''}</span></td>
                   <td><b>{r.header.code}</b><span className="cell-sub">{r.header.name}</span></td>
@@ -65,6 +69,8 @@ export function Specs({ me }: { me: Me }) {
               ))}
             </tbody>
           </table>
+          {!shown.length && <p className="muted">No specification matches the search.</p>}
+          {page.more}
         </div>
       )}
       {creating && md && <NewSpec md={md} onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); setOpen(id); }} />}
@@ -83,7 +89,7 @@ function NewSpec({ md, onCreated, onCancel }: { md: MasterData; onCreated: (id: 
     e.preventDefault();
     if (!header.itemId) return setError(`Pick the ${header.of}.`);
     const parsed = specSchema.safeParse({ header: { ...header, ...(header.market ? {} : { market: undefined }), ...(header.edition ? {} : { edition: undefined }) }, tests: [] });
-    if (!parsed.success) return setError(parsed.error.issues.map((i) => `${String(i.path.at(-1))}: ${i.message}`).join('; '));
+    if (!parsed.success) return setError(specIssueText(parsed.error.issues[0]!.path));
     setBusy(true);
     try { onCreated((await createSpec(parsed.data)).id); } catch (err) { setError(err instanceof ApiError ? err.message : String(err)); setBusy(false); }
   };

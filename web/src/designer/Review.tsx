@@ -2,10 +2,10 @@
 // version; comments; and the workflow (LIMS-01): the author sends it for review, a second person checks it or returns
 // it, QA approves it with a change control number, then makes it effective (the previous effective one retires).
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, can, plantTime, type Me } from '../api.js';
+import { ApiError, api, can, plantTime, type Me } from '../api.js';
 import { addComment, getReview, getVersion, listMasters, loadMasterData, reviewAction, STATE_LABEL, type MasterEvent, type ReviewAction, type ReviewData, type Version } from '../api-designer.js';
 import { SignDialog } from '../components/SignDialog.js';
-import { useLinked } from '../api-floor.js';
+import { ccHint, type CcLink } from './cc-hint.js';
 import { describeMaster, diffMasters, docTitle, isSpec, type AnyDoc, type DiffSection, type ResultNames, type Units } from './describe.js';
 import { resultsOf } from '../../../shared/master/spec.js';
 import { placeLabel } from './model.js';
@@ -29,7 +29,15 @@ export function Review({ me, version, doc, blocked, onChanged, onGo }: {
   const [ccDone, setCcDone] = useState(false);
   const [reasonDone, setReasonDone] = useState(false);
   // QA-approved change controls in QMS, to pick from (empty without the link).
-  const changes = useLinked<{ number: string; title: string | null; names: 'yes' | 'none' }>(doing === 'approve' ? `/api/change-controls?version=${version.id}` : null, 'changes');
+  const [cclist, setCclist] = useState<{ link: CcLink; changes: { number: string; title: string | null; names: 'yes' | 'none' }[] }>({ link: null, changes: [] });
+  useEffect(() => {
+    if (doing !== 'approve') return;
+    let live = true;
+    void api<{ link: CcLink; changes: { number: string; title: string | null; names: 'yes' | 'none' }[] }>('GET', `/api/change-controls?version=${version.id}`)
+      .then((r) => live && setCclist(r), () => {});
+    return () => { live = false; };
+  }, [doing, version.id]);
+  const changes = cclist.changes;
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const load = async () => setData(await getReview(version.id));
@@ -135,8 +143,7 @@ export function Review({ me, version, doc, blocked, onChanged, onGo }: {
         <Dialog title="Approve: change control" onCancel={close} onSubmit={() => (cc.trim() ? setCcDone(true) : setError('Type the change control number.'))} submit="Continue to sign" error={error}>
           <label>Change control number<input autoFocus value={cc} onChange={(e) => setCc(e.target.value)} list="cc-picks" placeholder={changes.length ? 'Pick the change control from QMS' : 'e.g. CC-2026-014'} /></label>
           {changes.length > 0 && <datalist id="cc-picks">{changes.map((c) => <option key={c.number} value={c.number}>{c.title}</option>)}</datalist>}
-          <p className="muted small">The QA-approved change control under which this version is introduced.{!changes.some((c) => c.number === cc.trim())
-            && (changes.length ? ' This number is not among the QA-approved change controls QMS lists for this version.' : ' Without the QMS link it is typed, and another person makes the version effective.')}</p>
+          <p className="muted small">{ccHint(cc, changes, cclist.link)}</p>
         </Dialog>
       )}
       {doing === 'return' && (

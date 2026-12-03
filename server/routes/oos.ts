@@ -205,7 +205,8 @@ const BODIES: Record<OosAction, z.ZodTypeAny> = {
   plan: z.object({ what: text(), by: text(200) }),
   remeasure: z.object({ plan: z.number().int().positive(), value: z.string().trim().regex(/^-?\d+(\.\d+)?$/, 'a number'), reference: text(200) }),
   // report: an outside result's phase I, the contract lab's investigation report (its number and file).
-  'conclude-phase1': z.object({ labError: z.boolean(), cause: z.string().trim().max(1000).optional(),
+  // QL-7: the analyst's phase I conclusion is e-signed ('performed'), as the review and QA's conclusion are.
+  'conclude-phase1': signBody.extend({ labError: z.boolean(), cause: z.string().trim().max(1000).optional(),
     report: z.object({ reportNo: text(60), file: z.object({ name: text(255), content: z.string().min(1).max(12 * 1024 * 1024) }).strict() }).strict().optional() }),
   return: z.object({ reason: text() }),
   review: signBody,
@@ -266,7 +267,8 @@ export function oosRoutes(app: FastifyInstance, sql: Sql) {
     const dev = await deviationNow(l);
     const p2 = phase2(l.events, l.facts.filedDeviation);
     const r2 = p2 ? await app.links.deviations.byNumbers([p2.reference]) : null;
-    const picks = await app.links.deviations.byBatch(l.o.analysisNo, l.o.lotNo);
+    // QL-6: the DIVE deviations of this OOS's analysis or lot, or of its item (product or material).
+    const picks = await app.links.deviations.byItemOrBatch(l.o.item.code, l.o.analysisNo, l.o.lotNo);
     const results = await sampleTestResults(sql, l.o.sampleId);
     const rt = retests(l.events);
     const retestIds = rt.started.map((e) => e.payload.analysis);

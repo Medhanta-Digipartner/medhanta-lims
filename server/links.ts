@@ -62,6 +62,13 @@ export const deviationsClient = (l: Link) => ({
   byBatch: (...numbers: string[]) => l.read(async (q, v) => (await q<DevRow[]>`
     select distinct on (number) number, status, title, closed_at::text from ${v('deviation_v1')}
     where batch_norm = any(${numbers.filter(Boolean).map((n) => n.toLowerCase().replace(/[\s\-/._]+/g, ''))}) order by number`).map(dev)),
+  // QL-6 (3 Dec 2026): those of an OOS: naming one of these numbers in their batch field (as byBatch), or naming the
+  // item (its code) as their product. The product is read through to_jsonb, so a view without the column finds by batch only.
+  byItemOrBatch: (code: string, ...numbers: string[]) => l.read(async (q, v) => (await q<DevRow[]>`
+    select distinct on (number) number, status, title, closed_at::text from (
+      select number, status, title, closed_at, batch_norm, to_jsonb(d) ->> 'product' as product_code from ${v('deviation_v1')} d) x
+    where batch_norm = any(${numbers.filter(Boolean).map((n) => n.toLowerCase().replace(/[\s\-/._]+/g, ''))}) or product_code = ${code}
+    order by number`).map(dev)),
 });
 
 // ---- QMS: report.change_v1 (planned). A change control counts as approved once QA approved it and it is in one

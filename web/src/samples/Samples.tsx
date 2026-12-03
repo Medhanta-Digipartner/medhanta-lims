@@ -12,6 +12,8 @@ import { SampleScreen } from './SampleScreen.js';
 import { ReserveList, ReserveScreen, RetestDueList } from './Reserve.js';
 import { FormsNotBack } from './Paper.js';
 import { InProcessRequests } from './InProcess.js';
+import { matches, searchWords } from '../components/paging.js';
+import { usePaged } from '../components/More.js';
 import type { SamplePurpose } from '../../../shared/engine/sample.js';
 import '../designer/designer.css';
 import '../floor/floor.css';
@@ -40,11 +42,27 @@ export function Samples({ me, openId }: { me: Me; openId?: number }) {
 
   if (reserve !== null) return <ReserveScreen id={reserve} onBack={() => { setReserve(null); load(); }} />;
   if (open !== null) return <SampleScreen me={me} id={open} onBack={() => { setOpen(null); load(); if (window.location.hash.startsWith('#/sample/')) go('#/'); }} onOpenReserve={(r) => { setOpen(null); setReserve(r); }} />;
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = (rows ?? []).filter((r) => words.every((w) => `${r.sampleNo} ${r.item.code} ${r.item.name} ${r.lotNo} ${r.purpose} ${r.status} ${r.registeredByName}`.toLowerCase().includes(w)));
+  return <SampleLists me={me} sampler={sampler} rows={rows} req={req} error={error} q={q} setQ={setQ} setOpen={setOpen} setReserve={setReserve}
+    register={(r, p) => { setPurpose(p); setRegistering(r); }} registering={registering} purpose={purpose} stopRegistering={() => setRegistering(null)} />;
+}
+
+/**
+ * The Samples screen's lists. QL-9 (3 Dec 2026): the one search at the top filters every list on the page; QL-10: each
+ * long list is shown a page at a time.
+ */
+function SampleLists({ me, sampler, rows, req, error, q, setQ, setOpen, setReserve, register, registering, purpose, stopRegistering }: {
+  me: Me; sampler: boolean; rows: SampleListRow[] | null; req: Requests | null; error: string; q: string; setQ: (q: string) => void;
+  setOpen: (id: number) => void; setReserve: (id: number) => void; register: (r: SampleRequest | { hand: From }, p: SamplePurpose) => void;
+  registering: SampleRequest | { hand: From } | null; purpose: SamplePurpose; stopRegistering: () => void;
+}) {
+  const words = searchWords(q);
+  const shown = (rows ?? []).filter((r) => matches(words, r.sampleNo, r.item.code, r.item.name, r.lotNo, r.purpose, r.status, r.registeredByName, r.specNumber));
   // A lot sent back to QC by MMS (its release sample decided, the lot waiting again) is offered for a retest sample.
-  const waiting = (req?.requests ?? []).filter((r) => !r.sampleNo || r.releaseDecided);
-  const sampled = (req?.requests ?? []).filter((r) => r.sampleNo && !r.releaseDecided);
+  const found = (req?.requests ?? []).filter((r) => matches(words, r.lotNo, r.code, r.name, r.stock, r.sampleNo, PROVIDER_NAME[r.source], r.specs.map((x) => x.number)));
+  const waiting = found.filter((r) => !r.sampleNo || r.releaseDecided);
+  const sampled = found.filter((r) => r.sampleNo && !r.releaseDecided);
+  const waitingPage = usePaged(waiting, q);
+  const samplesPage = usePaged(shown, q);
   return (
     <>
       <div className="home-head">
@@ -54,6 +72,7 @@ export function Samples({ me, openId }: { me: Me; openId?: number }) {
         </div>
       </div>
       {error && <p className="notice" role="alert">{error}</p>}
+      <input className="search" placeholder="Search every list here: sample, lot or batch, item, purpose, status or person" aria-label="Search samples" value={q} onChange={(e) => setQ(e.target.value)} />
       {sampler && (
         <section className="dash-panel samples-waiting" aria-label="Waiting to be sampled">
           <div className="panel-head"><h2>Waiting to be sampled</h2><span className="pill">{waiting.length}</span></div>
@@ -62,40 +81,40 @@ export function Samples({ me, openId }: { me: Me; openId?: number }) {
               {(['mms', 'truebatch'] as const).map((f) => (
                 <li key={f} className={req.links[f] === 'ok' ? 'ok' : 'off'}>
                   {linkWords(f, req.links[f])}
-                  {req.links[f] !== 'ok' && <button className="link dark" onClick={() => { setPurpose('release'); setRegistering({ hand: f }); }}>Register by hand</button>}
+                  {req.links[f] !== 'ok' && <button className="link dark" onClick={() => register({ hand: f }, 'release')}>Register by hand</button>}
                 </li>
               ))}
             </ul>
-            {waiting.length === 0 ? <p className="muted">Nothing waiting.</p> : (
+            {waiting.length === 0 ? <p className="muted">{words.length ? 'Nothing waiting matches the search.' : 'Nothing waiting.'}</p> : (
               <div className="table-wrap">
                 <table className="masters">
                   <thead><tr><th>Lot or batch</th><th>What</th><th>From</th><th>Specification</th><th /></tr></thead>
                   <tbody>
-                    {waiting.map((r) => (
+                    {waitingPage.rows.map((r) => (
                       <tr key={`${r.source}:${r.lotNo}`}>
                         <td><b>{r.lotNo}</b><span className="cell-sub">{r.stock ?? ''}</span></td>
                         <td><b>{r.code}</b><span className="cell-sub">{r.name ?? ''}</span></td>
                         <td>{PROVIDER_NAME[r.source]}<span className="cell-sub">{plantText(plainSource(r.shown))}</span></td>
                         <td>{r.specs.length ? r.specs.map((s) => <span key={s.id} className="cell-line">{s.number}, version {s.versionNo}</span>) : <span className="chip chip-warn">{r.noSpec}</span>}</td>
                         <td>{!r.sampleNo
-                          ? <button className="primary" disabled={!r.specs.length} onClick={() => { setPurpose('release'); setRegistering(r); }} aria-label={`Register ${r.lotNo}`}>Register</button>
+                          ? <button className="primary" disabled={!r.specs.length} onClick={() => register(r, 'release')} aria-label={`Register ${r.lotNo}`}>Register</button>
                           : r.retestNo ? <span className="cell-sub">retest sample {r.retestNo} waiting for QC</span>
-                          : <><button className="primary" disabled={!r.specs.length} onClick={() => { setPurpose('retest'); setRegistering(r); }} aria-label={`Register the retest sample of ${r.lotNo}`}>Register the retest sample</button>
+                          : <><button className="primary" disabled={!r.specs.length} onClick={() => register(r, 'retest')} aria-label={`Register the retest sample of ${r.lotNo}`}>Register the retest sample</button>
                             <span className="cell-sub">sent back to QC: release sample {r.sampleNo} decided</span></>}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {waitingPage.more}
               </div>
             )}
             {sampled.length > 0 && <p className="muted small">Already sampled for release: {sampled.map((r) => `${r.lotNo} (${r.sampleNo})`).join(', ')}.</p>}
           </>)}
         </section>
       )}
-      {(sampler || can(me, 'analysis.perform')) && <InProcessRequests onOpenSample={setOpen} />}
-      {sampler && <RetestDueList onOpenSample={setOpen} onRegister={(r) => { setPurpose('retest'); setRegistering(r); }} />}
+      {(sampler || can(me, 'analysis.perform')) && <InProcessRequests onOpenSample={setOpen} q={q} />}
+      {sampler && <RetestDueList onOpenSample={setOpen} onRegister={(r) => register(r, 'retest')} q={q} />}
       <h2>Samples</h2>
-      <input className="search" placeholder="Search by sample, item, lot, purpose, status or person" aria-label="Search samples" value={q} onChange={(e) => setQ(e.target.value)} />
       {rows === null ? <div className="skel skel-block" /> : !rows.length ? (
         <div className="card placeholder"><p>No samples yet.</p></div>
       ) : (
@@ -103,7 +122,7 @@ export function Samples({ me, openId }: { me: Me; openId?: number }) {
           <table className="masters" aria-label="Samples">
             <thead><tr><th>Sample</th><th>Item</th><th>Lot or batch</th><th>Purpose</th><th>Status</th><th>Registered by</th></tr></thead>
             <tbody>
-              {shown.map((r) => (
+              {samplesPage.rows.map((r) => (
                 <tr key={r.id} className="clickable" onClick={() => setOpen(r.id)}>
                   <td><b>{r.sampleNo}</b><span className="cell-sub">{r.specNumber}, version {r.specVersionNo}</span></td>
                   <td><b>{r.item.code}</b><span className="cell-sub">{r.item.name}</span></td>
@@ -115,11 +134,13 @@ export function Samples({ me, openId }: { me: Me; openId?: number }) {
               ))}
             </tbody>
           </table>
+          {!shown.length && <p className="muted">No sample matches the search.</p>}
+          {samplesPage.more}
         </div>
       )}
-      <FormsNotBack onOpenSample={setOpen} />
-      <ReserveList onOpen={setReserve} />
-      {registering && <RegisterDialog from={registering} purpose={purpose} onCancel={() => setRegistering(null)} onDone={(id) => { setRegistering(null); setOpen(id); }} />}
+      <FormsNotBack onOpenSample={setOpen} q={q} />
+      <ReserveList onOpen={setReserve} q={q} />
+      {registering && <RegisterDialog from={registering} purpose={purpose} onCancel={stopRegistering} onDone={(id) => { stopRegistering(); setOpen(id); }} />}
     </>
   );
 }

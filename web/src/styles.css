@@ -196,3 +196,4 @@ dl.details dd { margin: 0; }
 /* A dialog's fields never run past its edge: a long choice (a specification with its type) is cut inside the box. */
 .dialog label { grid-template-columns: minmax(0, 1fr); }
 .dialog select { max-width: 100%; }
+.more-row { display: flex; gap: 12px; align-items: center; margin: 8px 0 4px; flex-wrap: wrap; }

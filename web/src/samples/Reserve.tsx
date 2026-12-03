@@ -11,6 +11,8 @@ import { FINDINGS, KEEP_RULES, KEEP_RULE_NAMES, addYears, type KeepRule, type Re
 import { plantText } from '../../../shared/plant-time.js';
 import type { SampleDetail } from './api-samples.js';
 import { RESERVE_CHIP, getReserve, listReserves, logReserve, reserveEntry, reserveLabel, retestDue, type ReserveDetail, type ReserveEntry, type ReserveRow, type RetestDue, type RetestRow } from './api-reserve.js';
+import { matches, searchWords } from '../components/paging.js';
+import { usePaged } from '../components/More.js';
 
 /** On a release sample: its lot's reserve sample, which QC approval waits for when the specification names a quantity. */
 export function ReservePanel({ d, me, onOpen, reload }: { d: SampleDetail; me: Me; onOpen: (id: number) => void; reload: () => Promise<void> }) {
@@ -187,20 +189,24 @@ function EntryForm({ action, d, onSubmit, onCancel }: { action: ReserveAction; d
 }
 
 /** The Samples screen's reserve section: every reserve sample with its status. */
-export function ReserveList({ onOpen }: { onOpen: (id: number) => void }) {
-  const [rows, setRows] = useState<(ReserveRow & { state: ReserveDetail['state']; waitingCheck: boolean })[] | null>(null);
+export function ReserveList({ onOpen, q = '' }: { onOpen: (id: number) => void; q?: string }) {
+  const [all, setRows] = useState<(ReserveRow & { state: ReserveDetail['state']; waitingCheck: boolean })[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { listReserves().then(setRows, (e) => setError(plainError(e))); }, []);
+  // QL-9: the Samples page's search filters this list too; QL-10: a page at a time.
+  const words = searchWords(q);
+  const rows = all && all.filter((r) => matches(words, r.lotNo, r.sampleNo, r.item.code, r.item.name, r.location, reserveLabel(r.state.status)));
+  const page = usePaged(rows ?? [], q);
   return (
     <section className="dash-panel samples-waiting" aria-label="Reserve samples">
       <div className="panel-head"><h2>Reserve samples</h2><span className="pill">{rows?.length ?? 0}</span></div>
       {error && <p className="notice" role="alert">{error}</p>}
-      {rows === null ? <div className="skel skel-block" /> : !rows.length ? <p className="muted">No reserve samples logged yet.</p> : (
+      {rows === null ? <div className="skel skel-block" /> : !rows.length ? <p className="muted">{words.length && all?.length ? 'No reserve sample matches the search.' : 'No reserve samples logged yet.'}</p> : (
         <div className="table-wrap">
           <table className="masters" aria-label="Reserve list">
             <thead><tr><th>Lot or batch</th><th>Item</th><th>Quantity</th><th>Location</th><th>Kept until</th><th>Status</th></tr></thead>
             <tbody>
-              {rows.map((r) => (
+              {page.rows.map((r) => (
                 <tr key={r.id} className="clickable" onClick={() => onOpen(r.id)}>
                   <td><b>{r.lotNo}</b><span className="cell-sub">{r.sampleNo}</span></td>
                   <td><b>{r.item.code}</b><span className="cell-sub">{r.item.name}</span></td>
@@ -212,6 +218,7 @@ export function ReserveList({ onOpen }: { onOpen: (id: number) => void }) {
               ))}
             </tbody>
           </table>
+          {page.more}
         </div>
       )}
     </section>
@@ -222,14 +229,18 @@ export function ReserveList({ onOpen }: { onOpen: (id: number) => void }) {
  * LIMS-31: the released MMS lots whose retest date is past or within the days picked, read live; each with its retest
  * sample (waiting for QC) or the button to register it (purpose retest, against the effective specification).
  */
-export function RetestDueList({ onRegister, onOpenSample }: { onRegister: (r: RetestRow) => void; onOpenSample: (id: number) => void }) {
+export function RetestDueList({ onRegister, onOpenSample, q = '' }: { onRegister: (r: RetestRow) => void; onOpenSample: (id: number) => void; q?: string }) {
   const [days, setDays] = useState(30);
   const [due, setDue] = useState<RetestDue | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { setDue(null); retestDue(days).then(setDue, (e) => setError(plainError(e))); }, [days]);
+  // QL-9: the Samples page's search filters this list too; QL-10: a page at a time.
+  const words = searchWords(q);
+  const rows = (due?.rows ?? []).filter((r) => matches(words, r.lotNo, r.code, r.shown, r.stock, r.sampleNo, r.specs.map((x) => x.number)));
+  const page = usePaged(rows, `${q}:${days}`);
   return (
     <section className="dash-panel samples-waiting" aria-label="Retest due">
-      <div className="panel-head"><h2>Retest due</h2><span className="pill">{due?.rows.length ?? 0}</span>
+      <div className="panel-head"><h2>Retest due</h2><span className="pill">{rows.length}</span>
         <label className="inline">Within<select aria-label="Retest due within" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {[30, 60, 90].map((n) => <option key={n} value={n}>{n} days</option>)}</select></label></div>
       {error && <p className="notice" role="alert">{error}</p>}
@@ -237,12 +248,12 @@ export function RetestDueList({ onRegister, onOpenSample }: { onRegister: (r: Re
         <p className="notice">MMS {due.link === 'down' ? 'does not answer now' : 'is not linked'}: the lots due for retest cannot be read. Register a retest sample by hand (purpose Retest); a second person checks it.</p>
       ) : (<>
         {due.pastWithout.length > 0 && <p className="notice bad" role="note">Past the retest date with no retest sample: {due.pastWithout.join(', ')}.</p>}
-        {!due.rows.length ? <p className="muted">No released lot is due for retest within {due.days} days.</p> : (
+        {!rows.length ? <p className="muted">{due.rows.length ? 'No lot due for retest matches the search.' : `No released lot is due for retest within ${due.days} days.`}</p> : (
           <div className="table-wrap">
             <table className="masters" aria-label="Lots due for retest">
               <thead><tr><th>Lot</th><th>What</th><th>Retest date</th><th>Specification</th><th>Retest sample</th></tr></thead>
               <tbody>
-                {due.rows.map((r) => (
+                {page.rows.map((r) => (
                   <tr key={r.lotNo}>
                     <td><b>{r.lotNo}</b><span className="cell-sub">{r.stock ?? ''}</span></td>
                     <td><b>{r.code}</b><span className="cell-sub">{plantText(r.shown)}</span></td>
@@ -255,6 +266,7 @@ export function RetestDueList({ onRegister, onOpenSample }: { onRegister: (r: Re
                 ))}
               </tbody>
             </table>
+            {page.more}
           </div>
         )}
       </>)}

@@ -167,7 +167,7 @@ test('LIMS-08 LIMS-24 the retest of a container\'s identity is started on that c
   const oosId = (await lab.get<{ oos: { id: number }[] }>(`/api/samples/${sample.id}`)).oos[0]!.id;
   const yes = Object.fromEntries((await lab.get<{ checklist: [string][] }>(`/api/oos/${oosId}`)).checklist.map(([k]) => [k, { yes: true }]));
   await lab.post(`/api/oos/${oosId}/checklist`, { answers: { ...yes, instrument: { yes: false, comment: 'IR not calibrated with polystyrene that day' } } });
-  await lab.post(`/api/oos/${oosId}/conclude-phase1`, { labError: true, cause: 'IR not calibrated' });
+  await lab.post(`/api/oos/${oosId}/conclude-phase1`, { labError: true, cause: 'IR not calibrated', proof: await lab.proof('performed'), contentHash: (await lab.get<{ contentHash: string }>(`/api/oos/${oosId}`)).contentHash });
   for (const [who, action, meaning, body] of [['rev1', 'review', 'reviewed', {}], ['qaoos1', 'conclude', 'oos_approved', { outcome: 'invalidated', reason: 'Assignable laboratory cause confirmed', retests: 1 }]] as const) {
     const p = await person(browser, who);
     await p.post(`/api/oos/${oosId}/${action}`, { ...body, proof: await p.proof(meaning), contentHash: (await p.get<{ contentHash: string }>(`/api/oos/${oosId}`)).contentHash });

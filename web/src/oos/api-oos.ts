@@ -38,3 +38,13 @@ export const OOS_CHIP: Record<OosStatus, string> = {
 export const OOS_LABEL: Record<OosStatus, string> = {
   'phase I': 'Phase I', 'phase I review': 'Phase I review', 'QA approval': 'Waiting for QA', 'phase II': 'Phase II', confirmed: 'OOS confirmed', invalidated: 'Invalidated',
 };
+
+/**
+ * QL-6: DIVE's address on the platform. Each product is served at <product>.<domain> (deploy/apply.ts productHost), and
+ * Deviations (DIVE) at deviations.<domain>: from this page's host, its first label changed. Null on a host with no
+ * domain to share (localhost, an IP address).
+ */
+export function diveUrl(hostname: string, protocol = 'https:'): string | null {
+  if (!hostname.includes('.') || /^[\d.]+$/.test(hostname) || hostname.includes(':')) return null;
+  return `${protocol}//deviations${hostname.slice(hostname.indexOf('.'))}/`;
+}

@@ -181,13 +181,13 @@ async function analysed(sampleId: number, reading: string, review = true, oosId?
   }
   return { id, analysisNo };
 }
-type Oos = { oos: { id: number; oosNo: string; result: { shown: string; limit: string } }; status: string; actions: string[]; refusals: Record<string, string | null>; contentHash: string;
+type Oos = { oos: { id: number; oosNo: string; result: { shown: string; limit: string } }; status: string; actions: string[]; refusals: Record<string, string | null>; contentHash: string; conclusion: { signature: { meaning: string } | null } | null;
   plans: { plan: { id: number }; result: { payload: { value: string; pass: boolean } } | null }[]; retests: { authorised: number; analyses: { analysisNo: string; status: string }[] };
   phase2: { reference: string; typed: boolean; checked: boolean } | null; deviations: { link: string; list: { number: string }[] }; retestRefusal: string | null;
   retestContainers: { of: number; choice: string; original: number | null; off: Record<string, string> } | null };
 const oosOf = async (sampleId: number) => ((await as('qcuser', 'GET', `/api/samples/${sampleId}`)).json() as { oos: { id: number; oosNo: string; status: string }[] }).oos;
 const get = async (id: number, who = 'analyst') => (await as(who, 'GET', `/api/oos/${id}`)).json() as Oos;
-const act = async (who: string, id: number, action: string, body: object = {}, signed?: 'reviewed' | 'oos_approved') =>
+const act = async (who: string, id: number, action: string, body: object = {}, signed?: 'performed' | 'reviewed' | 'oos_approved') =>
   as(who, 'POST', `/api/oos/${id}/${action}`, { ...body, ...(signed ? { proof: proofFor(who), contentHash: (await get(id, who)).contentHash } : {}) });
 const ok = async (r: Promise<{ statusCode: number; body: string }>) => { const x = await r; expect(x.statusCode, x.body).toBe(200); };
 const detail = async (id: number) => (await as('qcuser', 'GET', `/api/samples/${id}`)).json() as { decisionHash: string; approvalProblems: string[];
@@ -245,7 +245,7 @@ describe('OOS on the server', () => {
     // A pH OOS of an ordinary sample names no container; this one is of container 2.
     expect((await get(id)).retestContainers).toEqual({ of: 2, choice: 'needed', original: 2, off: { 1: 'the OOS is of container 2' } });
     await ok(act('analyst', id, 'checklist', { answers: { ...yes, instrument: { yes: false, comment: 'Calibration buffer expired' } } }));
-    await ok(act('analyst', id, 'conclude-phase1', { labError: true, cause: 'pH meter calibrated with an expired buffer' }));
+    await ok(act('analyst', id, 'conclude-phase1', { labError: true, cause: 'pH meter calibrated with an expired buffer' }, 'performed'));
     await ok(act('reviewer', id, 'review', {}, 'reviewed'));
     await ok(act('qalead', id, 'conclude', { outcome: 'invalidated', reason: 'Assignable laboratory cause confirmed: expired buffer', retests: 1 }, 'oos_approved'));
     const start = (container?: number) => as('analyst', 'POST', '/api/analyses', { masterVersionId: method.id, sampleId: sid, oosId: id, proof: proofFor('analyst'), ...(container ? { container } : {}) });
@@ -274,7 +274,7 @@ describe('OOS on the server', () => {
     const plan = (await get(id)).plans[0]!.plan.id;
     await ok(act('analyst', id, 'remeasure', { plan, value: '6.2', reference: 'pH meter printout 13' }));
     expect((await get(id)).plans).toMatchObject([{ result: { payload: { value: '6.2', pass: true } } }]);
-    await ok(act('analyst', id, 'conclude-phase1', { labError: true, cause: 'pH meter calibrated with an expired buffer' }));
+    await ok(act('analyst', id, 'conclude-phase1', { labError: true, cause: 'pH meter calibrated with an expired buffer' }, 'performed'));
     // A supervisor reviews phase I (e-signature 'reviewed').
     expect((await act('reviewer', id, 'review', {}, 'reviewed')).statusCode).toBe(200);
     expect((await get(id)).status).toBe('QA approval');
@@ -309,9 +309,19 @@ describe('OOS on the server', () => {
     const id = (await oosOf(sid))[0]!.id;
     const oosNo = (await get(id)).oos.oosNo;
     await ok(act('analyst', id, 'checklist', { answers: yes }));
-    await ok(act('analyst', id, 'conclude-phase1', { labError: false }));
+    // QL-7: the analyst's phase I conclusion is e-signed ('performed'); without the signature it is refused.
+    expect((await act('analyst', id, 'conclude-phase1', { labError: false })).statusCode).toBe(400);
+    await ok(act('analyst', id, 'conclude-phase1', { labError: false }, 'performed'));
+    const [sig] = await t.owner<{ meaning: string; printed_name: string }[]>`select s.meaning, s.printed_name from signatures s join oos_events e on s.object_type = 'oos_event' and s.object_id = e.id
+      where e.oos_id = ${id} and e.kind = 'phase1_concluded'`;
+    expect(sig?.meaning).toBe('performed');
+    expect((await get(id)).conclusion).toMatchObject({ signature: { meaning: 'performed' } });
     await ok(act('supervisor', id, 'review', {}, 'reviewed'));
     expect(await view(oosNo)).toMatchObject({ status: 'OPEN', phase_ii_needed: true });
+    // QL-6: a deviation open in DIVE for the item (its product code) is listed too, beside those naming the analysis or lot.
+    await t.owner.unsafe(`insert into ${DV}.deviation_v1 (number, status, product, title) values ('DEV-26-0299', 'investigation', 'RM-040', 'Demoxine lots: water high')`);
+    expect((await get(id)).deviations).toEqual({ link: 'ok', list: [expect.objectContaining({ number: 'DEV-26-0299' })] });
+    await t.owner.unsafe(`delete from ${DV}.deviation_v1 where number = 'DEV-26-0299'`);
     // Deviations names the analysis: the deviation is picked; a number Deviations does not have is refused.
     await t.owner.unsafe(`insert into ${DV}.deviation_v1 (number, status, batch, batch_norm, title) values
       ('DEV-26-0300', 'investigation', '${analysisNo}', '${analysisNo.toLowerCase()}', 'Phase II of ${oosNo}')`);
@@ -335,7 +345,7 @@ describe('OOS on the server', () => {
     const id = (await oosOf(sid))[0]!.id;
     const oosNo = (await get(id)).oos.oosNo;
     await ok(act('analyst', id, 'checklist', { answers: yes }));
-    await ok(act('analyst', id, 'conclude-phase1', { labError: false }));
+    await ok(act('analyst', id, 'conclude-phase1', { labError: false }, 'performed'));
     await ok(act('supervisor', id, 'review', {}, 'reviewed'));
     const [row] = await t.owner.unsafe(`select oos_id::text from ${t.schema}_report.oos_v1 where oos_number = '${oosNo}'`) as { oos_id: string }[];
     const oosId = row!.oos_id;
@@ -354,7 +364,7 @@ describe('OOS on the server', () => {
     await analysed(sid, '7.6', false);
     const id = (await oosOf(sid))[0]!.id;
     await ok(act('analyst', id, 'checklist', { answers: yes }));
-    await ok(act('analyst', id, 'conclude-phase1', { labError: false }));
+    await ok(act('analyst', id, 'conclude-phase1', { labError: false }, 'performed'));
     await ok(act('supervisor', id, 'review', {}, 'reviewed'));
     await t.owner.unsafe(`revoke select on ${DV}.deviation_v1 from lims_app`);
     try {
