@@ -356,7 +356,8 @@ describe('OOS on the server', () => {
     expect((await act('qalead', id, 'conclude', { outcome: 'confirmed', reason: 'early' }, 'oos_approved')).json().problems[0]).toMatch(/DEV-26-0310 is investigation in DIVE/);
     await t.owner.unsafe(`update ${DV}.deviation_v1 set status = 'closed', closed_at = now() where number = 'DEV-26-0310'`);
     await ok(act('qalead', id, 'conclude', { outcome: 'confirmed', reason: 'Phase II DEV-26-0310 closed: wrong granulation end point' }, 'oos_approved'));
-    expect(await view(oosNo)).toMatchObject({ status: 'CONFIRMED', closed: true });
+    // o1b (QL-B7): oos_v1 names the filed deviation, though nobody picked it.
+    expect(await view(oosNo)).toMatchObject({ status: 'CONFIRMED', closed: true, deviation_number: 'DEV-26-0310' });
   });
 
   it('LIMS-23 Deviations not reachable: the phase II number is typed by hand, checked by a second person, and QA confirms the closure by hand', async () => {

@@ -43,6 +43,8 @@ export interface OosPayload {
   source?: { from: 'deviations' } | { from: 'hand'; state: 'absent' | 'down' };
   // concluded: the outcome; an invalidation names the retests QA authorises.
   outcome?: OosOutcome; retests?: number;
+  // concluded: the phase II deviation Deviations filed from this OOS (not picked), kept so oos_v1 names it (o1b).
+  deviation?: string;
   // phase2_checked: the phase2 entry checked.
   entry?: number;
   // retest: the analysis started.

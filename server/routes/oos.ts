@@ -363,7 +363,9 @@ export function oosRoutes(app: FastifyInstance, sql: Sql) {
             case 'conclude': {
               // After a phase I that found a laboratory error the outcome is the invalidation, with that cause.
               const cause = status === 'QA approval' ? phase1Conclusion(l.events)!.payload.cause : input.cause;
-              payload = { outcome: input.outcome, reason: input.reason, ...(input.outcome === 'invalidated' ? { cause, retests: input.retests ?? 1 } : {}) };
+              // o1b: a phase II deviation filed from this OOS in DIVE (not picked here) is kept with the conclusion, so oos_v1 names it.
+              const filed = phase2(l.events, l.facts.filedDeviation);
+              payload = { outcome: input.outcome, reason: input.reason, ...(input.outcome === 'invalidated' ? { cause, retests: input.retests ?? 1 } : {}), ...(filed?.filed ? { deviation: filed.reference } : {}) };
               break;
             }
           }
