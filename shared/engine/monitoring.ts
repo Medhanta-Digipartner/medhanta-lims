@@ -8,6 +8,7 @@ import { c1WithinLimits } from '../templates/index.js';
 import type { Limit } from '../master/schema.js';
 import { COLONY_KINDS, type Frequency, type Identify, type MonitoringDoc, type SamplingKind } from '../master/monitoring.js';
 import { addDays } from './stability.js';
+import { plantDate } from '../plant-time.js';
 
 // ---- The schedule ----
 
@@ -23,6 +24,14 @@ export function periodOf(f: Frequency, date: string): { key: string; from: strin
   }
   const from = `${y}-${String(m).padStart(2, '0')}-01`;
   return { key: from.slice(0, 7), from, to: addDays(`${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`, -1) };
+}
+
+/** A period key as people read it: "30 Jan 2024" (a day), "week of 29 Jan 2024" (a week), "Jan 2024" (a month). */
+export function periodText(key: string): string {
+  if (key.startsWith('W')) return `week of ${plantDate(key.slice(1))}`;
+  const m = /^(\d{4})-(\d{2})$/.exec(key);
+  if (m) return plantDate(`${key}-01`).replace(/^1 /, '');
+  return plantDate(key);
 }
 
 /** A sampling taken: its point and sampling keys and the plant date it was taken on. */

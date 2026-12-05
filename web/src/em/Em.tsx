@@ -9,6 +9,7 @@ import { plainError } from '../api-floor.js';
 import { STATE_CHIP, STATE_LABEL, newVersion } from '../api-designer.js';
 import { plantDate, plantText } from '../../../shared/plant-time.js';
 import { monitoringSchema } from '../../../shared/master/monitoring.js';
+import { periodText } from '../../../shared/engine/monitoring.js';
 import { SampleScreen } from '../samples/SampleScreen.js';
 import { PlanEditor } from './PlanEditor.js';
 import { ExcursionScreen } from './ExcursionScreen.js';
@@ -72,7 +73,7 @@ function DueTab({ me, onSample }: { me: Me; onSample: (id: number) => void }) {
       {error && <p className="notice" role="alert">{error}</p>}
       {done && <p className="notice ok" role="status">{done}</p>}
       {d && !d.plans.length && <div className="card placeholder"><p>No effective monitoring plan yet: write one in Plans.</p></div>}
-      {overdue.length > 0 && <p className="notice" role="alert">{overdue.length} sampling{overdue.length === 1 ? ' was' : 's were'} missed in the last period: {overdue.map((r) => `${r.code} ${r.kind} (${r.missed})`).join(', ')}.</p>}
+      {overdue.length > 0 && <p className="notice" role="alert">{overdue.length} sampling{overdue.length === 1 ? ' was' : 's were'} missed in the last period: {overdue.map((r) => `${r.code} ${r.kind} (${periodText(r.missed ?? '')})`).join(', ')}.</p>}
       <section className="dash-panel samples-waiting" aria-label="Due today">
         <div className="panel-head"><h2>Due today {d && plantDate(d.today)}</h2><span className="pill">{d ? open.length : '…'}</span></div>
         {d && !d.due.length && <p className="muted">Nothing on a frequency.</p>}
@@ -88,7 +89,7 @@ function DueTab({ me, onSample }: { me: Me; onSample: (id: number) => void }) {
                     <td>{samplingWords(r)}</td>
                     <td>{r.spec?.limit}<span className="cell-sub">{r.spec?.number}</span></td>
                     <td>{r.taken} of {r.needed}{r.frequency === 'per shift' ? ' shifts' : ''}<span className="cell-sub">{r.period.from === r.period.to ? plantDate(r.period.from) : `${plantDate(r.period.from)} to ${plantDate(r.period.to)}`}</span></td>
-                    <td><span className={DUE_CHIP[r.due]}>{r.due === 'overdue' ? `Overdue (missed ${r.missed})` : r.due === 'done' ? 'Done' : 'Due'}</span></td>
+                    <td><span className={DUE_CHIP[r.due]}>{r.due === 'overdue' ? `Overdue (missed ${periodText(r.missed ?? '')})` : r.due === 'done' ? 'Done' : 'Due'}</span></td>
                     <td>{r.last ? <button className="link dark" onClick={() => onSample(r.last!.sampleId)}>{r.last.sampleNo}</button> : '—'}<span className="cell-sub">{r.last ? plantDate(r.last.on) : ''}</span></td>
                     <td>{sampler && r.due !== 'done' && <button className="primary" aria-label={`Take ${r.code} ${r.kind}${r.state ? ` ${r.state}` : ''}`} onClick={() => setTaking(r)}>Take</button>}</td>
                   </tr>))}

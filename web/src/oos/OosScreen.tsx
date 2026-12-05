@@ -14,6 +14,8 @@ import '../floor/floor.css';
 import '../release/release.css';
 import '../samples/samples.css';
 import './oos.css';
+import { DECISION_LABEL, PURPOSE_LABEL } from '../samples/api-samples.js';
+import type { SamplePurpose } from '../../../shared/engine/sample.js';
 
 const ENTRY_WORDS: Record<OosEntry['kind'], string> = {
   checklist: 'Phase Ia checklist answered', plan: 'Re-measurement planned', remeasured: 'Re-measured', phase1_concluded: 'Phase I concluded',
@@ -134,7 +136,7 @@ export function OosScreen({ me, id }: { me: Me; id: number }) {
       )}
 
       <Phase title={o.item.of === 'material' ? 'Other lots of this item' : o.item.of === 'product' ? 'Other batches of this item' : 'Other samples of this point'} sub={o.item.of === 'material' ? 'for the impact on other lots' : o.item.of === 'product' ? 'for the impact on other batches' : 'for the impact on other samplings'}>
-        {d.others.length ? <ul className="rv-list">{d.others.map((x) => <li key={x.id}><span><b>{x.sampleNo}</b> · {x.lotNo} · {x.purpose} · {x.decision ?? 'not decided'} · {plantTime(x.registeredAt)}</span></li>)}</ul> : <p className="muted">No other samples of {o.item.code}.</p>}
+        {d.others.length ? <ul className="rv-list">{d.others.map((x) => <li key={x.id}><span><b>{x.sampleNo}</b> · {x.lotNo} · {PURPOSE_LABEL[x.purpose as SamplePurpose] ?? x.purpose} · {x.decision ? DECISION_LABEL[x.decision as keyof typeof DECISION_LABEL] ?? x.decision : 'not decided'} · {plantTime(x.registeredAt)}</span></li>)}</ul> : <p className="muted">No other samples of {o.item.code}.</p>}
       </Phase>
 
       <section className="dash-panel samples-waiting" aria-label="History">

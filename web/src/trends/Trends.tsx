@@ -82,7 +82,7 @@ function ChartsTab({ onSample }: { onSample: (id: number) => void }) {
             {c.spec && <span className="pill">{c.spec.number} v{c.spec.versionNo}{c.spec.limit ? `: ${[c.spec.limit.low && `NLT ${c.spec.limit.low}`, c.spec.limit.high && `NMT ${c.spec.limit.high}`].filter(Boolean).join(', ')}${c.spec.limit.unit ? ` ${c.spec.limit.unit}` : ''}` : ''}</span>}</div>
           {c.message && <p className="notice" role="status">{c.message}</p>}
           {c.chart && (<>
-            <p className="tr-shown">{c.chart.shown}{c.chart.cpk ? ` · Cpk ${Number(c.chart.cpk).toFixed(2)}` : ''}{c.chart.ppk ? ` · Ppk ${Number(c.chart.ppk).toFixed(2)}` : ''}</p>
+            <p className="tr-shown">{c.chart.shown}{c.chart.cpk ? ` · Cpk ${Number(c.chart.cpk).toFixed(2)}` : ''}{c.chart.ppk ? ` · Ppk ${Number(c.chart.ppk).toFixed(2)}` : ''}{c.chart.capability ? ` · ${c.chart.capability}` : ''}</p>
             <ControlChart c={c.chart} values={values} labels={c.points.map((p) => `${p.sampleNo} (${p.lotNo})`)} shownValues={c.points.map((p) => p.reported ?? String(Number(p.value)))} />
             <h3>Nelson rule breaks</h3>
             {!c.chart.breaks.length ? <p className="all-good"><span aria-hidden="true">✓</span> No Nelson rule broken.</p> : (

@@ -18,7 +18,7 @@ import { adverseTrends, type Adverse, type EmResult, type Isolate } from '../../
 import type { MonitoringDoc } from '../../shared/master/monitoring.js';
 import type { SamplingKind } from '../../shared/master/monitoring.js';
 import {
-  TAT_DEFAULT_DAYS, assignRefusal, chartTrend, dueOn, kpis, plantDay, summaryOf, addDays,
+  CAPABILITY_MIN_N, TAT_DEFAULT_DAYS, assignRefusal, capabilityNeeds, chartTrend, trendedTest, dueOn, kpis, plantDay, summaryOf, addDays,
   type KpiAnalysis, type KpiSample,
 } from '../../shared/engine/trends.js';
 import { l18ControlChart, NELSON_RULES } from '../../shared/templates/lab-trend.js';
@@ -89,7 +89,7 @@ export async function sampleTrend(q: Sql | Tx, s: Pick<SampleRow, 'id' | 'item' 
   const out: Record<string, string> = {};
   for (const t of spec.tests) {
     const r = (results[t.key] ?? []).filter((a) => a.status === 'reviewed').at(-1)?.result;
-    if (!r || r.pass === false || !NUM.test(r.value)) continue;
+    if (!r || r.pass === false || !NUM.test(r.value) || !trendedTest(t)) continue;
     const history = (await decided(q, { series, test: t.key, before: d?.at ?? new Date(), notSample: s.id })).filter((h) => h.unit === r.unit && NUM.test(h.value));
     const flag = chartTrend(history, r, limitFor(t, purposeLimits(s.purpose)));
     if (flag) out[t.key] = flag;
@@ -174,7 +174,12 @@ export function trendRoutes(app: FastifyInstance, sql: Sql) {
   // The series that can be charted: per product or material (release and retest samples) or EM and water point, each
   // numeric test with its decided results.
   app.get('/api/trends/series', reader, async () => {
-    const rows = (await decided(sql, { purposes: [...CHARTED, 'monitoring'] })).filter((r) => NUM.test(r.value));
+    let rows = (await decided(sql, { purposes: [...CHARTED, 'monitoring'] })).filter((r) => NUM.test(r.value));
+    // Only measured quantities (trendedTest): not a "conforms", identity or must-be-zero count test.
+    const specIds = [...new Set(rows.map((r) => r.specVersionId))];
+    const specs = specIds.length ? await sql<{ id: number; doc: SpecDoc }[]>`select id::int, doc from master_versions where id = any(${specIds})` : [];
+    const testOf = (r: Decided) => specs.find((x) => x.id === r.specVersionId)?.doc.tests?.find((x) => x.key === r.testKey);
+    rows = rows.filter((r) => trendedTest(testOf(r)));
     const out = new Map<string, { series: string; kind: 'item' | 'point'; code: string; name: string; testKey: string; testName: string; unit: string; n: number; last: Date }>();
     for (const r of rows) {
       const series = seriesKey(r);
@@ -218,7 +223,8 @@ export function trendRoutes(app: FastifyInstance, sql: Sql) {
         oot: oot.find((o) => o.sampleId === r.sampleId && o.analysisNo === r.analysisNo)?.answer ?? null })),
       chart: c.ok ? { shown: c.shown, mean: str(c.mean), sigma: str(c.sigma), sd: str(c.sd), ucl: str(c.ucl), lcl: str(c.lcl), mrBar: str(c.mrBar), mrUcl: str(c.mrUcl),
         zones: { plus1: str(c.zones.plus1), plus2: str(c.zones.plus2), minus1: str(c.zones.minus1), minus2: str(c.zones.minus2) },
-        movingRanges: c.movingRanges.map(str), mrBreaks: c.mrBreaks, specLow: str(c.specLow), specHigh: str(c.specHigh), cpk: str(c.cpk), ppk: str(c.ppk), breaks: c.breaks } : null,
+        movingRanges: c.movingRanges.map(str), mrBreaks: c.mrBreaks, specLow: str(c.specLow), specHigh: str(c.specHigh), cpk: c.n >= CAPABILITY_MIN_N ? str(c.cpk) : null, ppk: c.n >= CAPABILITY_MIN_N ? str(c.ppk) : null,
+        capability: c.cpk || c.ppk ? capabilityNeeds(c.n) : null, breaks: c.breaks } : null,
       message: c.ok ? null : c.message,
       rules: NELSON_RULES,
     };

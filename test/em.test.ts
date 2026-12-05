@@ -6,7 +6,7 @@ import { monitoringChecks, monitoringSchema, type MonitoringDoc, type PlanSpec }
 import { specSchema, type SpecDoc } from '../shared/master/spec.js';
 import { addDays } from '../shared/engine/stability.js';
 import {
-  dueList, excursionLevel, excursionRefusal, excursionStatus, parseReport, periodOf, type ExcursionEvent, type ExcursionFacts,
+  dueList, excursionLevel, excursionRefusal, excursionStatus, parseReport, periodOf, periodText, type ExcursionEvent, type ExcursionFacts,
 } from '../shared/engine/monitoring.js';
 import { small } from './engine-fixture.js';
 import { call, freshApp, login, proofFor, seedUser, TEST_DATABASE_URL, type TestApp, validatedOutside } from './helpers.js';
@@ -79,6 +79,7 @@ describe('the schedule (LIMS-36)', () => {
   it('LIMS-36 periods: the day, the week from Monday, the calendar month', () => {
     expect(periodOf('daily', '2026-11-18')).toEqual({ key: '2026-11-18', from: '2026-11-18', to: '2026-11-18' });
     expect(periodOf('weekly', '2026-11-18')).toEqual({ key: 'W2026-11-16', from: '2026-11-16', to: '2026-11-22' });
+    expect([periodText('2024-01-30'), periodText('W2024-01-29'), periodText('2024-01')]).toEqual(['30 Jan 2024', 'week of 29 Jan 2024', 'Jan 2024']);
     expect(periodOf('monthly', '2026-12-05')).toEqual({ key: '2026-12', from: '2026-12-01', to: '2026-12-31' });
     expect(periodOf('per batch', '2026-11-18')).toBeNull();
   });

@@ -29,14 +29,34 @@ export function chartTrend(history: readonly { value: string; unit: string }[], 
   return `control chart of the last ${h.length} decided results: ${r.lastPoint.map((n) => `Nelson rule ${n} (${NELSON_RULES[n]!.toLowerCase()})`).join('; ')}`;
 }
 
+// ---------------------------------------------------------------- what is trended, and capability
+/**
+ * Cpk and Ppk are given from at least this many results (jan check J-6: a Cpk from 2 results means nothing); fewer:
+ * "needs at least 10 results". The same count a new result is judged against (TREND_MIN_HISTORY).
+ */
+export const CAPABILITY_MIN_N = TREND_MIN_HISTORY;
+export const capabilityNeeds = (n: number) => (n < CAPABILITY_MIN_N ? `Cpk and Ppk need at least ${CAPABILITY_MIN_N} results (${n} so far)` : null);
+
+/**
+ * A specification test is trended (control charts, the trend flag, Cpk) only when its result is a measured quantity: not
+ * a "conforms" test (description, sterility), not an identity test, and not a count that must be zero ("not more than
+ * 0": visible particles, defects), whose every result is 0 (jan check J-6: "Description (nos)" was charted).
+ */
+export function trendedTest(t: { limitType?: string; limit?: { low?: string; high?: string } | undefined; identity?: boolean | undefined } | undefined): boolean {
+  if (!t) return true;
+  if (t.limitType === 'conforms' || t.identity) return false;
+  const zeroCount = t.limitType === 'not more than' && !t.limit?.low && t.limit?.high !== undefined && Number(t.limit.high) === 0;
+  return !zeroCount;
+}
+
 // ---------------------------------------------------------------- results summary (APQR)
 export interface Summary { n: number; min: string | null; max: string | null; mean: string | null; sd: string | null; cpk: string | null; rules: number[] }
-/** n, min, max, mean, sd and Cpk (two-sided specification) of decided results, by L18; one result or no spread still summarised. */
+/** n, min, max, mean, sd and Cpk (two-sided specification; from CAPABILITY_MIN_N results) of decided results, by L18; one result or no spread still summarised. */
 export function summaryOf(values: readonly { value: string; unit: string }[], limit?: Limit, dp = 3): Summary {
   const f = (x: Dec | null) => (x === null ? null : x.toFixed(dp, Dec.ROUND_HALF_UP));
   if (!values.length) return { n: 0, min: null, max: null, mean: null, sd: null, cpk: null, rules: [] };
   const r = l18ControlChart({ points: values.map((p) => ({ value: p.value, unit: p.unit })), ...(limit ? { limit } : {}) });
-  if (r.ok) return { n: r.n, min: f(r.min), max: f(r.max), mean: f(r.mean), sd: f(r.sd), cpk: r.cpk ? r.cpk.toFixed(2, Dec.ROUND_HALF_UP) : null, rules: [...new Set(r.breaks.map((b) => b.rule))] };
+  if (r.ok) return { n: r.n, min: f(r.min), max: f(r.max), mean: f(r.mean), sd: f(r.sd), cpk: r.cpk && r.n >= CAPABILITY_MIN_N ? r.cpk.toFixed(2, Dec.ROUND_HALF_UP) : null, rules: [...new Set(r.breaks.map((b) => b.rule))] };
   // One result, or results that do not vary: the plain figures (no sigma, no Cpk).
   const xs = values.map((p) => new Dec(p.value));
   const mean = xs.reduce((s, v) => s.plus(v), new Dec(0)).div(xs.length);

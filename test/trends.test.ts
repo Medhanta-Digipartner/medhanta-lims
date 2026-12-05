@@ -3,7 +3,7 @@ import { call, freshApp, login, proofFor, seedUser, type TestApp, validatedOutsi
 import { small } from './engine-fixture.js';
 import { specSchema, type SpecDoc } from '../shared/master/spec.js';
 import {
-  TAT_DEFAULT_DAYS, TREND_MIN_HISTORY, addDays, assignRefusal, chartTrend, daysFrom, dueOn, kpis, summaryOf, type KpiAnalysis, type KpiSample,
+  CAPABILITY_MIN_N, TAT_DEFAULT_DAYS, TREND_MIN_HISTORY, addDays, capabilityNeeds, trendedTest, assignRefusal, chartTrend, daysFrom, dueOn, kpis, summaryOf, type KpiAnalysis, type KpiSample,
 } from '../shared/engine/trends.js';
 
 // Trends, KPIs, the workload planner and the APQR data (plan 2.10, 2.11; LIMS-25, LIMS-42).
@@ -29,6 +29,19 @@ describe('control chart flag of a new result', () => {
     expect(summaryOf(ten, { low: '5.0', high: '7.0', unit: '' })).toEqual({ n: 10, min: '5.900', max: '6.100', mean: '6.000', sd: '0.082', cpk: '2.82', rules: [] });
     expect(summaryOf([{ value: '6.2', unit: '' }])).toEqual({ n: 1, min: '6.200', max: '6.200', mean: '6.200', sd: null, cpk: null, rules: [] });
     expect(summaryOf([])).toMatchObject({ n: 0, mean: null });
+  });
+
+  it('LIMS-25 LIMS-42 Cpk only from CAPABILITY_MIN_N results; non-measured tests (conforms, identity, a count that must be 0) are not trended', () => {
+    expect(CAPABILITY_MIN_N).toBe(10);
+    expect(summaryOf(ten.slice(1), { low: '5.0', high: '7.0', unit: '' }).cpk).toBeNull();
+    expect(capabilityNeeds(2)).toBe('Cpk and Ppk need at least 10 results (2 so far)');
+    expect(capabilityNeeds(10)).toBeNull();
+    expect(trendedTest({ limitType: 'conforms' })).toBe(false);
+    expect(trendedTest({ limitType: 'not more than', limit: { high: '0' } })).toBe(false);
+    expect(trendedTest({ limitType: 'not less than', limit: { low: '95.0' }, identity: true })).toBe(false);
+    expect(trendedTest({ limitType: 'not more than', limit: { high: '6000' } })).toBe(true);
+    expect(trendedTest({ limitType: 'range', limit: { low: '95.0', high: '105.0' } })).toBe(true);
+    expect(trendedTest(undefined)).toBe(true);
   });
 });
 
