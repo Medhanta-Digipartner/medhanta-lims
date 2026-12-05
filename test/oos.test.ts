@@ -308,6 +308,9 @@ describe('OOS on the server', () => {
       deviation_number: null, invalidated: true, conclusion_reason: 'Assignable laboratory cause confirmed: expired buffer', conclusion_cause: 'pH meter calibrated with an expired buffer',
       qa_approved_by: 'QALEAD', retests_authorised: 1, retest_analysis_numbers: [re.analysisNo] });
     expect(inv!.qa_approved_at).toEqual(inv!.closed_at);
+    expect(inv!.phase1_checklist.instrument).toEqual({ yes: false, comment: 'pH meter calibration buffer 7.00 expired on 1 Nov' });
+    expect(inv!.remeasurements).toMatchObject([{ what: 'Measure the same solution again after calibrating with in-date buffers', value: '6.2', pass: true, reference: 'pH meter printout 13', measured_by: 'ANALYST' }]);
+    expect(inv!.retests).toMatchObject([{ analysis_number: re.analysisNo, started_by: 'ANALYST' }]);
     expect(inv!.phase1_reviewed_at.getTime()).toBeGreaterThanOrEqual(inv!.phase1_concluded_at.getTime());
     const [who] = await t.owner.unsafe(`select p.* from ${t.schema}_report.result_people_v1 p join ${t.schema}_report.result_v1 r using (result_id)
       where r.coa_number = '${(r.json() as { coaNo: string }).coaNo}'`);
@@ -353,7 +356,8 @@ describe('OOS on the server', () => {
     // Auditor view: no lab error, phase II deviation, QA's confirmation; nothing invalidated, no retest.
     const [inv] = await t.owner.unsafe(`select * from ${t.schema}_report.oos_investigation_v1 where oos_number = '${oosNo}'`);
     expect(inv).toMatchObject({ status: 'CONFIRMED', phase1_lab_error: false, phase1_root_cause: null, phase1_reviewed_by: 'SUPERVISOR', deviation_number: 'DEV-26-0300',
-      invalidated: false, conclusion_reason: 'Phase II DEV-26-0300 closed: mixing time too short', qa_approved_by: 'QALEAD', retests_authorised: 0, retest_analysis_numbers: [] });
+      invalidated: false, conclusion_reason: 'Phase II DEV-26-0300 closed: mixing time too short', qa_approved_by: 'QALEAD', retests_authorised: 0, retest_analysis_numbers: [],
+      remeasurements: [], retests: [] });
     const people = await t.owner.unsafe(`select decision, approved_by from ${t.schema}_report.result_people_v1 where sample_number = (select sample_no from samples where id = ${sid})`);
     expect(people).toEqual([{ decision: 'REJECTED', approved_by: 'QCUSER' }]);
   });

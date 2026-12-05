@@ -358,6 +358,9 @@ describe('studies on the server', () => {
     }
     expect(rows.find((x) => x.condition_key === 'lt' && x.m === 3)).toMatchObject({ status: 'PULLED', late: true, late_reason: 'Chamber room closed', deviation_number: 'DEV-26-014', pulled_by: 'SAMPLER', chamber_code: 'CH-01' });
     expect(rows.find((x) => x.condition_key === 'lt' && x.m === 0)).toMatchObject({ status: 'OVERDUE', late: false, late_reason: null });
+    // The pack per study: the protocol's container closure (no matrixing cell here).
+    expect(await t.owner.unsafe(`select distinct p.pack, p.matrix_cell, s.container_closure = p.pack as same from ${t.schema}_report.stability_pull_v1 p
+      join ${t.schema}_report.stability_v1 s using (study_id) where p.study_number = 'STB25009'`)).toEqual([{ pack: 'Alu-Alu blister, 10 tablets', matrix_cell: null, same: true }]);
   });
 
   it('LIMS-28 an excursion entered with its readings lists the studies affected; a second person checks it; QC assesses it', async () => {

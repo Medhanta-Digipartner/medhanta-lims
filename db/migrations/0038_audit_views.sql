@@ -41,7 +41,20 @@ select md5('lims:oos:' || o.id)::uuid as oos_id, o.oos_no as oos_number, s.sampl
   case when c.payload->>'outcome' = 'invalidated' then coalesce((c.payload->>'retests')::int, 1) else 0 end as retests_authorised,
   array(select e.payload->>'analysisNo' from oos_events e where e.oos_id = o.id and e.kind = 'retest' order by e.id) as retest_analysis_numbers,
   x.lab as outside_lab,
-  now() as read_at, greatest(o.opened_at, (select max(e.at) from oos_events e where e.oos_id = o.id)) as data_as_of
+  now() as read_at, greatest(o.opened_at, (select max(e.at) from oos_events e where e.oos_id = o.id)) as data_as_of,
+  -- Added at the end (auditor cards): the phase Ia checklist answers ({key: {yes, comment}}, the latest), each phase Ib
+  -- re-measurement as planned and done ([{what, by, planned_at, value, shown, pass, reference, measured_at, measured_by}]),
+  -- and each retest started ([{analysis_number, started_at, started_by}]). A resample (a new sample) is not linked to an
+  -- OOS in QLIMS: retests are new analyses of the same sample.
+  (select e.payload->'answers' from oos_events e where e.oos_id = o.id and e.kind = 'checklist' order by e.id desc limit 1) as phase1_checklist,
+  coalesce((select jsonb_agg(jsonb_build_object('what', pe.payload->>'what', 'by', pe.payload->>'by', 'planned_at', pe.at,
+      'value', me.payload->>'value', 'shown', me.payload->>'shown', 'pass', (me.payload->>'pass')::boolean, 'reference', me.payload->>'reference',
+      'measured_at', me.at, 'measured_by', mu.full_name) order by pe.id)
+    from oos_events pe left join oos_events me on me.oos_id = pe.oos_id and me.kind = 'remeasured' and me.payload->>'plan' = pe.id::text
+    left join users mu on mu.id = me.person_id
+    where pe.oos_id = o.id and pe.kind = 'plan'), '[]'::jsonb) as remeasurements,
+  coalesce((select jsonb_agg(jsonb_build_object('analysis_number', e.payload->>'analysisNo', 'started_at', e.at, 'started_by', u.full_name) order by e.id)
+    from oos_events e join users u on u.id = e.person_id where e.oos_id = o.id and e.kind = 'retest'), '[]'::jsonb) as retests
 from oos o
 join samples s on s.id = o.sample_id
 left join analyses a on a.id = o.analysis_id
@@ -73,7 +86,12 @@ select md5('lims:stability:' || s.id)::uuid as study_id, s.study_no as study_num
        when (now() at time zone 'Asia/Kolkata')::date > k.due + w.days then 'OVERDUE'
        when (now() at time zone 'Asia/Kolkata')::date >= k.due - w.days then 'DUE'
        else 'NOT_YET' end as status,
-  now() as read_at, greatest(s.created_at, pl.at, pe.at) as data_as_of
+  now() as read_at, greatest(s.created_at, pl.at, pe.at) as data_as_of,
+  -- Added at the end (auditor cards): the pack the samples are stored in (the protocol's container closure, or the
+  -- matrixing cell's own pack level when it names one) and the study's matrixing cell.
+  coalesce((select mx->'levels'->>'pack' from jsonb_array_elements(coalesce(v.doc->'design'->'matrix', '[]'::jsonb)) mx
+    where s.cell is not null and mx->>'cell' = s.cell and mx->'levels' ? 'pack' limit 1), v.doc->'header'->>'containerClosure') as pack,
+  s.cell as matrix_cell
 from stability_studies s
 join master_versions v on v.id = s.protocol_version_id
 cross join lateral jsonb_array_elements(coalesce(v.doc->'conditions', '[]'::jsonb)) c
