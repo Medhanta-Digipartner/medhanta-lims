@@ -366,6 +366,31 @@ describe('EM and water on the server', () => {
     await expect(t.owner`delete from em_trend_answers`).rejects.toThrow();
   });
 
+  it('LIMS-36 auditor views: the excursion with its investigation, isolates and closure; the acknowledged trend; the plan point by point; em_v1 links them', async () => {
+    const emp = async (u: string) => (await t.owner.unsafe(`select employee_id from users where username = $1`, [u]))[0]!.employee_id as string;
+    const [x] = await t.owner.unsafe(`select * from ${t.schema}_report.em_excursion_v1 where origin = 'RESULT' and point_code = 'B101-SP1'`);
+    expect(x).toMatchObject({ level: 'ACTION', status: 'CLOSED', room_code: 'B101', room_master_id: 'rm-b', room_grade: 'B', sampling_kind: 'settle plate', state: 'in operation',
+      plan_number: 'EMP-001', value: '7', unit: 'CFU', limit_text: 'NMT 5 CFU (alert above 3)', recorded_by: 'SAMPLER', deviation_number: 'DEV-26-201', deviation_by_hand: false,
+      deviation_checked_by: null, identify: 'on action', growth: true, isolates_needed: true, closed_by: 'QCMAN', closure_text: 'Gowning breach; operator retrained', import_file_name: null });
+    expect(x!.closed_by_employee_id).toBe(await emp('qcman'));
+    expect(x!.isolates).toMatchObject([{ genus: 'Staphylococcus', species: 'epidermidis', method: 'M M', report: 'ID-26-001', identified_by: 'SAMPLER' }]);
+    expect(x!.closed_at.getTime()).toBeGreaterThan(x!.deviation_recorded_at.getTime());
+    // em_v1 names the excursion and when it was closed (release review: closed before the batch was approved?).
+    const [e] = await t.owner.unsafe(`select e.excursion_id, e.excursion_closed_at, e.room_master_id, e.excursion_status from ${t.schema}_report.em_v1 e where e.em_id = $1`, [x!.em_id]);
+    expect(e).toEqual({ excursion_id: x!.excursion_id, excursion_closed_at: x!.closed_at, room_master_id: 'rm-b', excursion_status: 'CLOSED' });
+    // QC's acknowledgement of the new organism, with its reason.
+    expect(await t.owner.unsafe(`select kind, room_code, point_code, genus, species, reason, acknowledged_by from ${t.schema}_report.em_trend_review_v1`)).toEqual([
+      { kind: 'NEW_ORGANISM', room_code: 'B101', point_code: 'B101-SP1', genus: 'Staphylococcus', species: 'epidermidis', reason: 'Skin flora; gowning retraining under DEV-26-201', acknowledged_by: 'QCMAN' }]);
+    // The plan, one row per point and sampling: frequency, state, the limits, the adverse-trend rule (the grade's default).
+    const plan = await t.owner.unsafe(`select point_code, sampling_key, room_master_id, room_grade, water_system, critical, frequency, state, adverse_n, adverse_m, limit_text, alert_limit, action_limit,
+      plan_state, change_control, approved_by from ${t.schema}_report.em_plan_v1 where plan_number = 'EMP-001' order by point_code, sampling_key`);
+    expect(plan.map((p) => [p.point_code, p.sampling_key])).toEqual([['A101-SP1', 'sp'], ['B101-SP1', 'rest'], ['B101-SP1', 'sp'], ['PW-04', 'cond'], ['PW-04', 'micro'], ['PW-04', 'toc']]);
+    expect(plan[2]).toEqual({ point_code: 'B101-SP1', sampling_key: 'sp', room_master_id: 'rm-b', room_grade: 'B', water_system: null, critical: false, frequency: 'daily', state: 'in operation',
+      adverse_n: 2, adverse_m: 3, limit_text: 'NMT 5 CFU (alert above 3)', alert_limit: '3', action_limit: '5', plan_state: 'EFFECTIVE', change_control: 'CC-2026-090', approved_by: 'QUALITY' });
+    expect(plan[0]).toMatchObject({ critical: true, room_grade: 'A' });
+    expect(plan[5]).toMatchObject({ water_system: 'PW', room_master_id: null, state: null, frequency: 'weekly', adverse_n: 3, adverse_m: 5, alert_limit: '400', action_limit: '500' });
+  });
+
   it('LIMS-36 grade A acts on any colony: one CFU at a grade A point is an action excursion, though within the specification\'s limit', async () => {
     const r = await as('sampler', 'POST', '/api/em/take', { planVersionId: planId, point: 'a1', sampling: 'sp' });
     expect(r.statusCode, r.body).toBe(200);
@@ -392,6 +417,8 @@ describe('EM and water on the server', () => {
     const ok = await as('sampler', 'POST', '/api/em/excursions', { sampleId: id });
     expect(ok.statusCode, ok.body).toBe(200);
     expect((await as('viewer', 'GET', `/api/em/excursions/${ok.json().id}`)).json().excursion).toMatchObject({ level: 'alert', status: 'trend watch', point: { of: 'water', where: 'Purified water' } });
+    expect(await t.owner.unsafe(`select level, status, point_kind, room_code, deviation_number from ${t.schema}_report.em_excursion_v1 where sample_number = $1`, [s.sample.sampleNo]))
+      .toEqual([{ level: 'ALERT', status: 'TREND_WATCH', point_kind: 'WATER', room_code: null, deviation_number: null }]);
     // QC approves it (within its limit): only the TOC result is needed.
     const d = (await as('qcman', 'GET', `/api/samples/${id}`)).json();
     expect(d.approvalProblems).toEqual([]);
@@ -422,5 +449,9 @@ describe('EM and water on the server', () => {
     expect((await as('sampler2', 'POST', `/api/em/excursions/${x.id}/confirm`, {})).statusCode).toBe(200);
     expect((await as('sampler2', 'POST', `/api/em/excursions/${x.id}/deviation`, { number: 'DEV-26-201' })).statusCode).toBe(200);
     expect((await as('viewer', 'GET', `/api/em/excursions/${x.id}`)).json().excursion.status).toBe('open');
+    // em_excursion_v1: the alarm from the report, confirmed by a second person, its investigation.
+    expect(await t.owner.unsafe(`select origin, sample_number, import_file_name, import_report_date::text as d, taken_on::text as taken, room_code, level, status, recorded_by, confirmed_by, deviation_number
+      from ${t.schema}_report.em_excursion_v1 where origin = 'IMPORT'`)).toEqual([{ origin: 'IMPORT', sample_number: null, import_file_name: 'PC-B101.csv', d: yesterday, taken: yesterday, room_code: 'B101',
+      level: 'ACTION', status: 'OPEN', recorded_by: 'SAMPLER', confirmed_by: 'SAMPLER2', deviation_number: 'DEV-26-201' }]);
   });
 });

@@ -94,6 +94,7 @@ describe('registering and the entries', () => {
     const rs = await register('reference', { ...RS, retestOn: day(100) });
     let v = await view(rs.itemNo);
     expect(v).toMatchObject({ kind: 'reference', lot: 'R0A123', supplier: 'USP', status: 'USABLE', registered_by: 'ANALYST' });
+    expect(v.registered_by_employee_id).toBe((await t.owner.unsafe(`select employee_id from users where username = $1`, ['analyst']))[0]!.employee_id);
     expect(date(v.retest_date)).toBe(day(100));
     const ws = await register('working', { name: 'Examplol WS 2', lot: 'WS-26-02' }, [rs.id]);
     expect(await view(ws.itemNo)).toMatchObject({ status: 'NOT_QUALIFIED', qualification_checked: false, qualified_at: null, requalification_due: null });

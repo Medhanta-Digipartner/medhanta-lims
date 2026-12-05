@@ -358,6 +358,9 @@ describe('studies on the server', () => {
     }
     expect(rows.find((x) => x.condition_key === 'lt' && x.m === 3)).toMatchObject({ status: 'PULLED', late: true, late_reason: 'Chamber room closed', deviation_number: 'DEV-26-014', pulled_by: 'SAMPLER', chamber_code: 'CH-01' });
     expect(rows.find((x) => x.condition_key === 'lt' && x.m === 0)).toMatchObject({ status: 'OVERDUE', late: false, late_reason: null });
+    // Round 2: the chamber's master-data id and the puller's employee id.
+    expect(await t.owner.unsafe(`select distinct p.chamber_code, p.chamber_master_id, p.pulled_by_employee_id = u.employee_id as same from ${t.schema}_report.stability_pull_v1 p
+      join users u on u.username = 'sampler' where p.study_number = 'STB25009' and p.condition_key = 'lt' and p.time_point_months = 3`)).toEqual([{ chamber_code: 'CH-01', chamber_master_id: 'eq-ch1', same: true }]);
     // The pack per study: the protocol's container closure (no matrixing cell here).
     expect(await t.owner.unsafe(`select distinct p.pack, p.matrix_cell, s.container_closure = p.pack as same from ${t.schema}_report.stability_pull_v1 p
       join ${t.schema}_report.stability_v1 s using (study_id) where p.study_number = 'STB25009'`)).toEqual([{ pack: 'Alu-Alu blister, 10 tablets', matrix_cell: null, same: true }]);
@@ -392,6 +395,8 @@ describe('studies on the server', () => {
       from ${t.schema}_report.stability_excursion_v1`);
     expect(ev).toEqual({ chamber_code: 'CH-01', readings: 2, temperature_min: '31.0', temperature_max: '33.5', humidity_max: '78', deviation_number: 'DEV-26-014',
       recorded_by: 'SAMPLER', checked_by: 'SAMPLER2', assessed_by: 'QCMAN', impact_assessment: 'Within 2 °C for 24 h: no impact on the samples' });
+    expect(await t.owner.unsafe(`select v.recorded_by_employee_id = a.employee_id as r, v.checked_by_employee_id = b.employee_id as c, v.assessed_by_employee_id = q.employee_id as q
+      from ${t.schema}_report.stability_excursion_v1 v, users a, users b, users q where a.username = 'sampler' and b.username = 'sampler2' and q.username = 'qcman'`)).toEqual([{ r: true, c: true, q: true }]);
     const old = (await as('viewer', 'GET', '/api/stability/studies')).json().studies.find((x: { studyNo: string }) => x.studyNo === 'STB25009');
     expect((await as('viewer', 'GET', `/api/stability/studies/${old.id}`)).json().excursions).toEqual([expect.objectContaining({ id: got.id, deviation: 'DEV-26-014' })]);
     expect((await as('viewer', 'GET', `/api/stability/studies/${studyId}`)).json().excursions).toEqual([]);

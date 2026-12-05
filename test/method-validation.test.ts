@@ -176,11 +176,19 @@ describe('LIMS-02 method validation on the server', () => {
     const detail = (await as('reviewer', 'GET', `/api/method-reports/${id}`)).json() as { outputs: { characteristics: { characteristic: string; met: boolean }[] }; status: string };
     expect(detail.outputs.characteristics.map((c) => [c.characteristic, c.met])).toEqual([['linearity', true], ['accuracy', true]]);
     expect(detail.status).toBe('to review');
+    const view = async () => (await t.owner.unsafe(`select * from ${t.schema}_report.method_report_v1 where report_number = $1`, [reportNo]))[0]!;
+    expect(await view()).toMatchObject({ status: 'TO_REVIEW', kind: 'VALIDATION', outside: false, method_code: 'QC-M-801', method_version: 1, method_origin: 'in-house', conclusion: 'MET',
+      characteristics: [{ characteristic: 'linearity', met: true }, { characteristic: 'accuracy', met: true }], missing_characteristics: [], prepared_by: 'AUTHOR', reviewed_by: null, approved_by: null });
     // Still not effective: the report is not approved yet.
     expect((await makeEffective(m.id)).json().error).toBe('not_validated');
     expect((await signReport('quality', id, 'approve')).json().message).toContain('QC reviews the report before');
     await ok(signReport('reviewer', id, 'review'));
     await ok(signReport('quality', id, 'approve'));
+    // method_report_v1 for the auditor: the report of the method version, its worksheet analyses, who prepared, reviewed and approved it.
+    const v = await view();
+    expect(v).toMatchObject({ status: 'APPROVED', reviewed_by: 'REVIEWER', approved_by: 'QUALITY', analysis_numbers: [expect.stringMatching(/^LA26\d{5}$/)] });
+    expect(v.approved_by_employee_id).toBe((await t.owner.unsafe(`select employee_id from users where username = 'quality'`))[0]!.employee_id);
+    expect(v.approved_at.getTime()).toBeGreaterThan(v.reviewed_at.getTime());
     await ok(makeEffective(m.id));
     // The PDF QA files: made again from the stored report and its three signatures, the same each time.
     const pdf = await as('analyst', 'GET', `/api/method-reports/${id}/pdf`);
@@ -220,6 +228,8 @@ describe('LIMS-02 method validation on the server', () => {
     await ok(makeEffective(m.id));
     const list = (await as('analyst', 'GET', '/api/method-reports')).json() as { methods: { code: string; status: string }[] };
     expect(list.methods.find((x) => x.code === 'QC-M-803')?.status).toBe('verified (outside QLIMS)');
+    expect(await t.owner.unsafe(`select kind, outside, reference, analysis_numbers, reviewed_by, approved_by, status from ${t.schema}_report.method_report_v1 where method_code = 'QC-M-803'`))
+      .toEqual([{ kind: 'VERIFICATION', outside: true, reference: 'QC/VER/2019/044', analysis_numbers: [], reviewed_by: null, approved_by: 'QUALITY', status: 'APPROVED' }]);
     const paper = (await storedReport(t.sql, id))!;
     const text = JSON.stringify(methodReportDoc(paper.report, paper.signatures, 'ANALYST'));
     expect(text).toContain('Validated outside QLIMS: paper report QC/VER/2019/044');

@@ -179,6 +179,10 @@ describe('reserve samples on the server', () => {
     expect(after.approvalProblems).toEqual([]);
     const r = await approve(sid);
     expect(r.statusCode, r.body).toBe(200);
+    // reserve_sample_v1 for the auditor: the lot's reserve sample as kept.
+    expect(await t.owner.unsafe(`select lot_number, required_quantity, amount_logged::text, unit, amount_left::text, location, keep_rule, inspections, status, waiting_check
+      from ${t.schema}_report.reserve_sample_v1`)).toEqual([{ lot_number: 'RS-L1', required_quantity: '20 g', amount_logged: '20', unit: 'g', amount_left: '20',
+      location: 'Reserve store, cabinet 3', keep_rule: 'expiry', inspections: 0, status: 'KEPT', waiting_check: false }]);
   });
 
   it('LIMS-30 the yearly visual inspection, a withdrawal checked by a second person (then below the required quantity), no early destruction; each entry audited', async () => {
@@ -197,6 +201,11 @@ describe('reserve samples on the server', () => {
     expect(list.find((x) => x.id === rid)).toMatchObject({ lotNo: 'RS-L1', state: { status: 'below the required quantity' } });
     const audited = await t.owner<{ action: string }[]>`select action from audit_log where object_type = 'reserve_sample' and object_id = ${String(rid)} order by id`;
     expect(audited.map((a) => a.action)).toEqual(['reserve.logged', 'reserve.inspected', 'reserve.withdrawn', 'reserve.checked']);
+    // reserve_sample_v1: the same status as the screen, the inspection, the withdrawal with its second-person check.
+    const [v] = await t.owner.unsafe(`select * from ${t.schema}_report.reserve_sample_v1 where lot_number = 'RS-L1'`);
+    expect(v).toMatchObject({ status: 'BELOW_REQUIRED_QUANTITY', amount_left: '15', inspections: 1, last_inspection_finding: 'no deterioration', waiting_check: false, destroyed_at: null, logged_by: 'SAMPLER' });
+    expect(v!.withdrawals).toMatchObject([{ amount: '5', reason: 'Complaint investigation CMP-26-004', withdrawn_by: 'SAMPLER', checked_by: 'SAMPLER2' }]);
+    expect(v!.inspection_due.toLocaleDateString('en-CA')).toBe((d as unknown as { state: { inspectionDue: string } }).state.inspectionDue);
     // Insert-only (LIMS-46).
     await expect(t.owner`update reserve_samples set amount = 100 where id = ${rid}`).rejects.toThrow();
   });

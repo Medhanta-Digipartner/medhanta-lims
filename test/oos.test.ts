@@ -317,6 +317,10 @@ describe('OOS on the server', () => {
     expect(who).toMatchObject({ analysis_number: re.analysisNo, analysts: ['ANALYST'], analyst_logins: ['analyst'], checkers: [], reviewed_by: 'REVIEWER',
       reviewer_login: 'reviewer', decision: 'APPROVED', approved_by: 'QCUSER', approver_login: 'qcuser' });
     expect(who!.approved_at.getTime()).toBeGreaterThan(who!.reviewed_at.getTime());
+    // Round 2: the platform employee id of each person named (join identity employee_v1 for active).
+    const emp = async (u: string) => (await t.owner.unsafe(`select employee_id from users where username = $1`, [u]))[0]!.employee_id as string;
+    expect([inv!.phase1_concluded_by_employee_id, inv!.phase1_reviewed_by_employee_id, inv!.qa_approved_by_employee_id]).toEqual([await emp('analyst'), await emp('reviewer'), await emp('qalead')]);
+    expect([who!.analyst_employee_ids, who!.checker_employee_ids, who!.reviewer_employee_id, who!.approver_employee_id]).toEqual([[await emp('analyst')], [], await emp('reviewer'), await emp('qcuser')]);
   });
 
   it('LIMS-23 no laboratory error: phase II is a deviation picked from Deviations; QA concludes "OOS confirmed" once it is closed there; the sample can only be rejected', async () => {
@@ -417,6 +421,13 @@ describe('OOS on the server', () => {
     expect((await as('qcuser', 'POST', `/api/samples/${sid}/oot`, { test: 'ph', answer: 'no action', reason: 'again' })).json().problems).toEqual(['QC has already answered this flag.']);
     expect((await detail(sid)).approvalProblems).toEqual([]);
     await ok(approve(sid));
+    // trend_v1 for the auditor: the trend limit, when the result was reviewed (the flag stood from then) and QC's answer with its reason.
+    const [tr] = await t.owner.unsafe(`select v.* from ${t.schema}_report.trend_v1 v join samples s on s.sample_no = v.sample_number where s.id = $1`, [sid]);
+    expect(tr).toMatchObject({ value: '6.8', result_status: 'PASS', trend_limit_low: '5.5', trend_limit_high: '6.5', out_of_trend: true, oot_answer: 'INVESTIGATION',
+      oot_answered_by: 'QCUSER', oot_reason: 'Third high result this month: trend investigation TI-26-04' });
+    expect(tr!.oot_answered_by_employee_id).toBe((await t.owner.unsafe(`select employee_id from users where username = 'qcuser'`))[0]!.employee_id);
+    expect(tr!.reviewed_at.getTime()).toBeLessThan(tr!.oot_answered_at.getTime());
+    expect(tr!.oot_answered_at.getTime()).toBeLessThan(tr!.decided_at.getTime());
   });
 
   it('LIMS-25 the trend limit is part of the specification: checked like the limit, refused on a conforms test', () => {

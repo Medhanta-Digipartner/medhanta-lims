@@ -144,6 +144,17 @@ describe('QC decision on the server', () => {
     // Published for MMS and TrueBatch: the CoA and its results as decided (reviewed only).
     const [coa] = await t.owner.unsafe(`select coa_number, decision, item_code, decided_by, spec_number, spec_type from ${t.schema}_report.coa_v1 where coa_number = '${coaNo}'`);
     expect(coa).toMatchObject({ coa_number: coaNo, decision: 'APPROVED', item_code: 'RM-030', decided_by: 'QCUSER', spec_number: 'SPEC-RM-030', spec_type: 'Active substance' });
+    // At the ends (auditor round 2): the platform employee id of the people named, the specification version's QMS change
+    // control and when it became effective, the material category (spec type), QC's receipt of the sample.
+    const emp = async (u: string) => (await t.owner.unsafe(`select employee_id from users where username = $1`, [u]))[0]!.employee_id as string;
+    const [c2] = await t.owner.unsafe(`select decided_by_employee_id, spec_change_control, spec_effective_at from ${t.schema}_report.coa_v1 where coa_number = '${coaNo}'`);
+    expect(c2).toMatchObject({ decided_by_employee_id: await emp('qcuser'), spec_change_control: 'CC-2026-002', spec_effective_at: expect.any(Date) });
+    expect(await t.owner.unsafe(`select distinct spec_type from ${t.schema}_report.result_v1 where coa_number = '${coaNo}'`)).toEqual([{ spec_type: 'Active substance' }]);
+    const [sv] = await t.owner.unsafe(`select sampled_by, sampled_by_employee_id, received_by, received_by_employee_id, received_at, sampled_at, containers_received, spec_type
+      from ${t.schema}_report.sample_v1 where sample_number = (select sample_no from samples where id = ${sid})`);
+    expect(sv).toMatchObject({ sampled_by: 'SAMPLER', sampled_by_employee_id: await emp('sampler'), received_by: 'SAMPLER', received_by_employee_id: await emp('sampler'),
+      containers_received: 1, spec_type: 'Active substance' });
+    expect(sv!.received_at.getTime()).toBeGreaterThan(sv!.sampled_at.getTime());
     const rows = await t.owner.unsafe(`select test_key, value::text, passed, limit_text, analysis_number from ${t.schema}_report.result_v1 where coa_number = '${coaNo}'`);
     const [rep] = await t.owner.unsafe(`select reported from ${t.schema}_report.result_v1 where coa_number = '${coaNo}'`);
     expect(rep).toEqual({ reported: '6.2' });

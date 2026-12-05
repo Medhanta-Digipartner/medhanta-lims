@@ -57,7 +57,19 @@
     "instrument_use_v1",
     "stability_v1",
     "em_v1",
-    "trend_v1"
+    "trend_v1",
+    "sample_v1",
+    "oos_investigation_v1",
+    "stability_pull_v1",
+    "stability_excursion_v1",
+    "result_people_v1",
+    "lab_item_v1",
+    "analyst_training_v1",
+    "em_excursion_v1",
+    "em_trend_review_v1",
+    "em_plan_v1",
+    "method_report_v1",
+    "reserve_sample_v1"
   ],
   "reads": {
     "master_data": [

@@ -194,6 +194,10 @@ describe('trends on the server', () => {
     // test_key names one test of an item across all its samples and specifications (Operations CPV picks by it).
     const mixed = await t.owner.unsafe(`select item_code, test_key from ${t.schema}_report.trend_v1 group by 1, 2 having count(distinct test_name) > 1`);
     expect(mixed).toEqual([]);
+    // At the end (auditor): QC's answer to the Nelson-rule flag, by whom and why; no trend limit in this specification.
+    expect(await t.owner.unsafe(`select oot_answered_by, oot_reason, trend_limit_low, trend_limit_high, oot_answered_at is not null as answered, reviewed_at is not null as reviewed
+      from ${t.schema}_report.trend_v1 where item_code = 'RM-081' and out_of_trend`)).toEqual([{ oot_answered_by: 'QCUSER', oot_reason: 'Buffer lot changed: checked under the OOT procedure',
+      trend_limit_low: null, trend_limit_high: null, answered: true, reviewed: true }]);
   });
 
   it('LIMS-42 the APQR summary of the material over a period: results with Cpk, lots, OOT, the specification and method made effective, exported as CSV and PDF', async () => {

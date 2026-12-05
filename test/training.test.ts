@@ -139,6 +139,8 @@ describe('signing a step that names a training', () => {
     expect(rows).toMatchObject([
       { meaning: 'performed', signed_by: 'ASHA', signer_login: 'asha', skill_code: 'SOP-QC-004', training_source: 'TIDE', valid_until: '2027-01-09' },
       { meaning: 'verified', signed_by: 'MEERA', signer_login: 'meera', skill_code: 'SOP-QC-004', training_source: 'TIDE', valid_until: '2027-01-31' }]);
+    expect(await t.owner.unsafe(`select v.signer_employee_id = u.employee_id as same from ${t.schema}_report.analyst_training_v1 v join users u on u.username = v.signer_login
+      join analyses a on a.analysis_no = v.analysis_number where a.id = $1`, [id])).toEqual([{ same: true }, { same: true }]);
   });
 
   it('LIMS-40 Recruitment down: the signer ticks "I am trained in …"; the signature says training typed by hand, for QA', async () => {
