@@ -644,6 +644,10 @@ In-process tests in every TrueBatch edition (Injectables and Liquids bulk tests,
 
 `lab_request_v1` tests carry a `code` unique within the product ('<block id>.<field>'; content uniformity one test of up to 30 units); `name` stays the TrueBatch field name. An in-process specification test's TrueBatch field holds the code (picked from the codes the product's requests published; a request without codes matches by its name, `testCode`). At QC approval the result keeps the field name it fills (`ipcName`): `result_v1.ipc_field` publishes the name, and `ipc_code` (appended, migration `0028`) the code. `ipc_code` is null for a request without codes (opened before TrueBatch round 45; migration `0029`): TrueBatch reads a non-null `ipc_code` as a code.
 
+`result_v1.identity` (appended, migration `0037`, P-8): true when the result's specification test is marked an identity test
+(LIMS-08), so MMS ticks identity from this flag, not from the test's name (a packing material is identified by its specimen
+or defects check).
+
 ## Fixes from the end-to-end runs of 30 Nov 2026
 
 | What | How |

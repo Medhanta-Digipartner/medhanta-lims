@@ -370,6 +370,9 @@ describe('on the server', () => {
     expect(r.statusCode, r.body).toBe(200);
     const [row] = await t.owner.unsafe(`select analysis_number from ${t.schema}_report.result_v1 where coa_number = '${(r.json() as { coaNo: string }).coaNo}' and test_key = 'id'`);
     expect(row).toEqual({ analysis_number: [c1, c2, c3].map((x) => x.analysisNo).join(', ') });
+    // P-8: result_v1 says which result is the specification's identity test (MMS ticks identity from it, not from the name).
+    const ids = await t.owner.unsafe(`select test_key, identity from ${t.schema}_report.result_v1 where coa_number = '${(r.json() as { coaNo: string }).coaNo}' order by test_key`);
+    expect(ids).toEqual([{ test_key: 'id', identity: true }, { test_key: 'ph', identity: false }]);
     // The analysis record and the certificate name the container (LIMS-10) and say each container was identified.
     const [a] = await t.owner<{ container: number }[]>`select container from analyses where id = ${c2.id}`;
     expect(a!.container).toBe(2);

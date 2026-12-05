@@ -15,4 +15,13 @@ describe('parenteral units (injection bulk tests)', () => {
     expect(convert(new Dec('1'), unit('mg/L'), unit('µg/L')).toString()).toBe('1000');
     expect(findUnit('mg/l')?.symbol).toBe('mg/L');
   });
+  it('P-2 water and plate counts: CFU/100 mL and CFU/10 mL are counts per volume, CFU/plate a plain count', () => {
+    expect(unit('CFU/100 mL').kind).toBe('CFU per volume');
+    expect(convert(new Dec('10'), unit('CFU/100 mL'), unit('CFU/mL')).toString()).toBe('0.1');
+    expect(convert(new Dec('1'), unit('CFU/10 mL'), unit('CFU/100 mL')).toString()).toBe('10');
+    expect([findUnit('cfu/100 ml')?.symbol, findUnit('CFU/100mL')?.symbol, findUnit('cfu/10 mL')?.symbol, findUnit('cfu/plate')?.symbol]).toEqual(['CFU/100 mL', 'CFU/100 mL', 'CFU/10 mL', 'CFU/plate']);
+    expect(unit('CFU/plate').kind).toBe('CFU');
+    expect(findUnit('CFU/m³')?.kind).toBe('CFU per volume');
+    expect(whyNot(unit('CFU/100 mL'), unit('CFU/g'))).toBeTruthy();
+  });
 });

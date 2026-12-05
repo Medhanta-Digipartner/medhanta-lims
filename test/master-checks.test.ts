@@ -135,6 +135,13 @@ describe('method checks', () => {
       .toEqual({ ok: false, message: '% (fraction) cannot be converted to mg (mass)' });
   });
 
+  it('P-5 the unit a recorded value takes from a step setting must be in the unit list (else no analysis by the method can be signed)', () => {
+    expect(errors((d) => { const st = step(d, 'sample', 'result'); st.settings.unit = 'CFU/1000 mL'; st.settings.limit = { high: '10', unit: 'CFU/mL' }; }))
+      .toEqual(['error LIMS-01 stages[3].steps[2].settings.unit: The unit "CFU/1000 mL" is not in the unit list']);
+    expect(errors((d) => { const st = step(d, 'sample', 'result'); st.settings.unit = 'CFU/100 mL'; st.settings.limit = { high: '10', unit: 'CFU/100 mL' }; })).toEqual([]);
+    expect(errors((d) => { step(d, 'run', 'temp').settings.unit = 'deg C'; })).toEqual([expect.stringMatching(/settings\.unit: The unit "deg C" is not in the unit list/)]);
+  });
+
   it('a value the specification gives is accepted in a setting: it is filled in before the analysis runs', () => {
     expect(after((d) => { step(d, 'sample', 'result').settings.limit = { spec: 'assayLimit' }; })).toEqual([]);
     expect(after((d) => { step(d, 'standard', 'weigh-std').settings.target = { spec: 'standardMass' }; })).toEqual([]);

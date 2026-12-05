@@ -69,6 +69,9 @@ export function masterChecks(doc: MasterDoc): Problem[] {
         const listed = !bs?.options || (typeof v === 'string' && bs.options.includes(v));
         const why = !bs ? `The block ${block.name} has no setting ${name}` : listed ? settingProblem(doc, si, ti, bs.kind, v) : `${bs.label}: choose one of ${bs.options!.join(', ')}`;
         if (why) error(`${p}.settings.${name}`, why);
+        // P-5 (5 Dec 2026): the unit a recorded value takes from this setting must be in the unit list; otherwise the
+        // method goes effective and no analysis by it can be signed.
+        else if (typeof v === 'string' && block.fields.some((f) => f.unit === `$${name}`) && findUnit(v) === undefined) error(`${p}.settings.${name}`, `The unit "${v}" is not in the unit list`, 'LIMS-01');
         // LIMS-01: a limit (or a typed target) in a unit of another kind than the value it checks.
         const unit = typeof v === 'object' && 'unit' in v ? v.unit : typeof v === 'string' && bs?.kind === 'quantity' ? QUANTITY.exec(v)?.[3] : undefined;
         const wrong = !why && unit !== undefined ? unitKindProblem(block, name, st.settings, unit) : null;
