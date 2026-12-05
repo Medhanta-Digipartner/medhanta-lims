@@ -53,6 +53,8 @@ export interface AppOptions {
   product?: Product;
   // A demo installation (LIMS_DEMO=1, server/demo.ts): the screens say DEMO and waits may be skipped.
   demo?: boolean;
+  // A simulated plant (MEDHANTA_SIMULATED=1, server/demo.ts): its clock runs on fictional dates; every screen says so.
+  simulated?: boolean;
 }
 
 /** A browser page address (the single-page app answers it). Dotfiles (/.env, /.git/config) and file-like paths (*.map, *.js) are not pages: they get a plain 404. */
@@ -62,7 +64,7 @@ const isPagePath = (url: string): boolean => {
 };
 
 export async function buildApp({ sql, signOn, master, links = noLinks(), proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, product = LIMS,
-  analysisPrefix = product.analysisPrefix, demo = false }: AppOptions): Promise<FastifyInstance> {
+  analysisPrefix = product.analysisPrefix, demo = false, simulated = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('product', product);
   app.decorate('cookieSecure', cookieSecure);
@@ -95,7 +97,7 @@ export async function buildApp({ sql, signOn, master, links = noLinks(), proofKe
   app.get('/api/health', async (_req, reply) => {
     try {
       const [row] = await sql<{ now: Date }[]>`select now() as now`;
-      return { status: 'ok', db: 'ok', serverTime: row!.now.toISOString(), ...(app.demo ? { demo: true } : {}) };
+      return { status: 'ok', db: 'ok', serverTime: row!.now.toISOString(), ...(app.demo ? { demo: true } : {}), ...(simulated ? { simulated: true } : {}) };
     } catch {
       return reply.code(503).send({ status: 'error', db: 'unreachable' });
     }

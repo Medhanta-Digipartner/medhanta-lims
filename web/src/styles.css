@@ -45,6 +45,8 @@ main.page > h2 { margin: 26px 0 10px; }
 /* Top bar: white, Medhanta mark, orange underline */
 /* Demo installations only (server/demo.ts): on every screen. */
 .demo-banner { background: var(--bad); color: #fff; text-align: center; font-weight: 700; letter-spacing: 0.08em; padding: 4px 16px; font-size: 0.9rem; }
+/* A simulated plant only (MEDHANTA_SIMULATED=1): on every screen, above the DEMO bar. */
+.sim-banner { background: #7a4a12; color: #fff; text-align: center; font-weight: 600; letter-spacing: 0.02em; padding: 4px 16px; font-size: 0.9rem; }
 .bar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; padding: 8px 20px 11px;
   background: #fff; color: var(--brand-grey); box-shadow: 0 2px 12px rgba(60, 40, 30, 0.08); }
 .bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--brand-gradient); }
@@ -178,6 +180,7 @@ dl.details dd { margin: 0; }
 .menu-panel { display: contents; }
 .menu-btn { display: none; }
 @media (max-width: 640px) {
+  .sim-banner, .demo-banner { font-size: 0.72rem; letter-spacing: 0.02em; padding: 3px 10px; }
   .bar { flex-wrap: nowrap; justify-content: space-between; padding: 8px 16px 11px; }
   .brand { min-width: 0; }
   .menu-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 10px;

@@ -7,7 +7,7 @@ import { sqlMaster } from './master.js';
 import { scheduleLate } from './late.js';
 import { links } from './links.js';
 import { TB_EDITIONS } from '../shared/engine/links.js';
-import { isDemo } from './demo.js';
+import { isDemo, isSimulated } from './demo.js';
 import type { Product } from './product.js';
 
 /** Starts the product's server (server/index.ts). */
@@ -26,7 +26,7 @@ export async function start(product: Product, webRoot?: string) {
     recruitment: linked(config.RECRUITMENT_DATABASE_URL), truebatch: linked(config.TRUEBATCH_DATABASE_URL), qual: linked(config.QUAL_DATABASE_URL),
     ...Object.fromEntries(TB_EDITIONS.filter((e) => e !== 'truebatch').map((e) => [e, linked((config as unknown as Record<string, string | undefined>)[`${e.toUpperCase()}_DATABASE_URL`])])) };
   const app = await buildApp({ sql, signOn, proofKey, master: sqlMaster(md), links: links(providers), logger: true, cookieSecure: config.COOKIE_SECURE,
-    analysisPrefix: config.ANALYSIS_PREFIX, product, webRoot, demo: isDemo() });
+    analysisPrefix: config.ANALYSIS_PREFIX, product, webRoot, demo: isDemo(), simulated: isSimulated() });
 
   await app.listen({ port: config.PORT, host: config.HOST });
   // A hold time or periodic check that ran over is recorded once (server/late.ts).

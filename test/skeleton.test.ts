@@ -18,6 +18,15 @@ describe('skeleton', () => {
     expect(res.json().serverTime).toMatch(/Z$/);
   });
 
+  it('health says simulated only on a simulated plant (MEDHANTA_SIMULATED=1), with the server time', async () => {
+    expect((await t.app.inject({ method: 'GET', url: '/api/health' })).json().simulated).toBeUndefined();
+    const sim = await buildApp({ sql: t.sql, signOn: fakeSignOn(), master: fakeMaster(), webRoot: '/nonexistent', simulated: true });
+    const h = (await sim.inject({ method: 'GET', url: '/api/health' })).json();
+    expect(h).toMatchObject({ status: 'ok', simulated: true });
+    expect(Number.isNaN(Date.parse(h.serverTime))).toBe(false);
+    await sim.close();
+  });
+
   it('health reports 503 when the database cannot be reached', async () => {
     const nowhere = connect('postgres://lims_app:x@127.0.0.1:1/truebatch', {});
     const app = await buildApp({ sql: nowhere, signOn: fakeSignOn(), master: fakeMaster(), webRoot: '/nonexistent' });

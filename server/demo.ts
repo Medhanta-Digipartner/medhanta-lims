@@ -14,6 +14,9 @@ import { keyId, skipKey, skippable, timers, type Timer } from '../shared/engine/
 // shown in the step history, QA's review and the analysis record PDF. Anywhere else the button is absent, the route
 // answers 403 and the terminal command exits non-zero.
 export const isDemo = (env: NodeJS.ProcessEnv = process.env) => env.LIMS_DEMO === '1';
+// A simulated plant (fictional demo data on a moved clock): the platform sets MEDHANTA_SIMULATED=1; the screens then say
+// so and use the server's "now" (GET /api/health serverTime).
+export const isSimulated = (env: NodeJS.ProcessEnv = process.env) => env.MEDHANTA_SIMULATED === '1';
 
 const closed = (l: LoadedAnalysis) => l.analysisEvents.some((e) => ['reviewed', 'stopped', 'invalidated'].includes(e.kind));
 

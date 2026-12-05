@@ -1,6 +1,7 @@
 // The floor screens' view of the analysis API (server/routes/analyses.ts): types, small helpers and plain words.
 import { useEffect, useState } from 'react';
 import { api, ApiError } from './api.js';
+import { serverNowMs } from './clock.js';
 import type { Block, BlockField } from '../../shared/blocks/format.js';
 import type { MasterDoc, Step } from '../../shared/master/schema.js';
 import type { Action, EventKind, Payload, State, StepKey } from '../../shared/engine/state.js';
@@ -213,9 +214,9 @@ export function timeLeft(ms: number): string {
   return h < 48 ? `${h} h ${String(m % 60).padStart(2, '0')} min` : `${Math.floor(h / 24)} days ${h % 24} h`;
 }
 
-/** The server's clock, ticking every second (the offset is taken from the last analysis read). */
+/** The server's clock, ticking every second (the offset is taken from the last analysis read, until then from health). */
 export function useServerNow(serverNow: string | undefined): number {
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(() => serverNowMs() - Date.now());
   const [tick, setTick] = useState(Date.now());
   useEffect(() => { if (serverNow) setOffset(Date.parse(serverNow) - Date.now()); }, [serverNow]);
   useEffect(() => { const t = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(t); }, []);

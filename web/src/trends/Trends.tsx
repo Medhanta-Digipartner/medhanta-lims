@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { can, plantTime, type Me } from '../api.js';
 import { plainError } from '../api-floor.js';
+import { serverNow } from '../clock.js';
 import { plantClock, plantDate, plantText } from '../../../shared/plant-time.js';
 import { SampleScreen } from '../samples/SampleScreen.js';
 import { ControlChart } from './ControlChart.js';
@@ -246,8 +247,9 @@ function WorkloadTab({ me, onSample }: { me: Me; onSample: (id: number) => void 
   );
 }
 
-const yearStart = () => `${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 4)}-01-01`;
-const todayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+// The period starts on the plant's (server's) date: a simulated plant's year, not the browser's.
+const yearStart = () => `${serverNow().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 4)}-01-01`;
+const todayIst = () => serverNow().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 /** LIMS-42: the lab's part of a product's annual review, over a period, on screen and as PDF or CSV. */
 function ApqrTab() {
   const [items, setItems] = useState<ApqrItem[] | null>(null);

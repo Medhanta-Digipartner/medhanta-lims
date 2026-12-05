@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { plainError, plainClock, type FloorEvent } from '../api-floor.js';
+import { serverNow } from '../clock.js';
 import { parseReading, PROTOCOLS, protocolsFor, MAX_CDS_BYTES, type CaptureRaw, type ProtocolId, type SerialKind } from '../../../shared/capture/index.js';
 import type { Source } from '../../../shared/engine/links.js';
 
@@ -79,7 +80,7 @@ export function ReadInstrument({ kind, label, machine, disabled, onRead }: { kin
       const r = parseReading(chosen, lines);
       if (error && !r.ok) { setMsg({ tone: 'bad', text: error }); return; }
       if (!r.ok) { setMsg({ tone: 'bad', text: r.why }); return; }
-      await onRead({ capture: { instrument: machine, protocol: chosen, raw: lines, readAt: new Date().toISOString() } });
+      await onRead({ capture: { instrument: machine, protocol: chosen, raw: lines, readAt: serverNow().toISOString() } });
       setMsg({ tone: 'info', text: `Read from ${machine}: ${r.value}${r.unit ? ` ${r.unit}` : ''}${r.temperature ? `, ${r.temperature} °C` : ''}` });
     } catch (e) {
       // The analyst closed the port picker: nothing was read.

@@ -16,6 +16,7 @@ import { OosScreen } from './oos/OosScreen.js';
 import { Stability } from './stability/Stability.js';
 import { Em } from './em/Em.js';
 import { Trends } from './trends/Trends.js';
+import { setServerTime } from './clock.js';
 
 type Page = 'home' | 'masters' | 'specs' | 'samples' | 'inventory' | 'stability' | 'em' | 'trends';
 
@@ -26,10 +27,18 @@ export function App() {
   const [visit, setVisit] = useState(0);
   // Phone width: the tabs fold behind one Menu button, as in LEAD (desktop shows them as before).
   const [menuOpen, setMenuOpen] = useState(false);
-  // A demo installation says so on every screen, the sign-in screen too (GET /api/health needs no session).
+  // A demo installation says so on every screen, the sign-in screen too (GET /api/health needs no session); so does a
+  // simulated plant, whose screens then count days from the server's clock (web/src/clock.ts).
   const [demo, setDemo] = useState(false);
-  useEffect(() => { void api<{ demo?: boolean }>('GET', '/api/health', undefined, true).then((h) => setDemo(!!h.demo), () => {}); }, []);
-  const banner = demo && <div className="demo-banner" role="note">DEMO · a demonstration installation, not for GMP use · waits can be skipped</div>;
+  const [simulated, setSimulated] = useState(false);
+  useEffect(() => {
+    void api<{ demo?: boolean; simulated?: boolean; serverTime?: string }>('GET', '/api/health', undefined, true)
+      .then((h) => { setServerTime(h.serverTime); setDemo(!!h.demo); setSimulated(!!h.simulated); }, () => {});
+  }, []);
+  const banner = <>
+    {simulated && <div className="sim-banner" role="note">Simulated demo data · fictional plant</div>}
+    {demo && <div className="demo-banner" role="note">DEMO · a demonstration installation, not for GMP use · waits can be skipped</div>}
+  </>;
   // Floor screens: #/analysis/12, #/analysis/12/step/0.1.0.1, #/analysis/12/approve (the tablet's back button works); the QC
   // and QA screens: #/release, #/release/12.
   const route = useRoute();
