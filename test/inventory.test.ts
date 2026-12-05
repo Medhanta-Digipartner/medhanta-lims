@@ -88,6 +88,33 @@ describe('registering and the entries', () => {
     expect(r.json().problems[0]).toMatch(/at passage 5: a sub-culture would be passage 6/);
   });
 
+  it('LIMS-12 LIMS-13 LIMS-14 lab_item_v1 for the auditor: each item with its dates (expiry, retest, re-qualification) and status', async () => {
+    const view = async (no: string) => (await t.owner.unsafe(`select * from ${t.schema}_report.lab_item_v1 where item_number = $1`, [no]))[0]!;
+    const date = (d: Date | null) => (d ? d.toLocaleDateString('en-CA') : null);
+    const rs = await register('reference', { ...RS, retestOn: day(100) });
+    let v = await view(rs.itemNo);
+    expect(v).toMatchObject({ kind: 'reference', lot: 'R0A123', supplier: 'USP', status: 'USABLE', registered_by: 'ANALYST' });
+    expect(date(v.retest_date)).toBe(day(100));
+    const ws = await register('working', { name: 'Examplol WS 2', lot: 'WS-26-02' }, [rs.id]);
+    expect(await view(ws.itemNo)).toMatchObject({ status: 'NOT_QUALIFIED', qualification_checked: false, qualified_at: null, requalification_due: null });
+    expect((await entry('analyst', ws.id, 'qualify', { potency: '99.1', basis: 'as is', nextDue: day(60) })).statusCode).toBe(200);
+    expect(await view(ws.itemNo)).toMatchObject({ status: 'NOT_QUALIFIED', qualification_checked: false });
+    expect((await entry('reviewer', ws.id, 'check')).statusCode).toBe(200);
+    v = await view(ws.itemNo);
+    expect(v).toMatchObject({ status: 'USABLE', qualification_checked: true });
+    expect([date(v.requalification_due), date(v.next_due)]).toEqual([day(60), day(60)]);
+    const rg = await register('reagent', { name: 'Methanol HPLC', supplier: 'Examplo Chemicals', lot: 'ME-3', expiry: day(30), useDays: 5 });
+    expect((await entry('analyst', rg.id, 'open')).statusCode).toBe(200);
+    v = await view(rg.itemNo);
+    expect([date(v.expiry_date), date(v.use_until_after_opening), date(v.next_due), v.status]).toEqual([day(30), day(5), day(5), 'USABLE']);
+    expect((await entry('analyst', rg.id, 'block', { reason: 'Cap cracked' })).statusCode).toBe(200);
+    expect(await view(rg.itemNo)).toMatchObject({ status: 'BLOCKED', blocked_reason: 'Cap cracked' });
+    // Past its expiry (a row as it stands days later; the screens refuse a past date at registration): EXPIRED.
+    await t.owner.unsafe(`insert into lab_items (item_no, kind, name, facts, registered_by) select 'RG269999', 'reagent', 'Old buffer',
+      jsonb_build_object('name', 'Old buffer', 'supplier', 'Examplo Chemicals', 'lot', 'OB-1', 'expiry', $1::text), min(id) from users`, [day(-3)]);
+    expect(await view('RG269999')).toMatchObject({ status: 'EXPIRED' });
+  });
+
   it('LIMS-43 a viewer cannot register or record entries', async () => {
     expect((await as('viewer', 'POST', '/api/inventory', { kind: 'column', facts: { name: 'C18', columnType: 'C18', serial: 'S' } })).statusCode).toBe(403);
     expect((await as('sampler', 'GET', '/api/inventory')).statusCode).toBe(403);

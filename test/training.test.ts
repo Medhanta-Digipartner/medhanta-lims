@@ -133,6 +133,12 @@ describe('signing a step that names a training', () => {
     expect((await eventsOf(id)).filter((e) => e.kind === 'checked')).toHaveLength(0);
     expect((await sign('meera', id, 'check')).statusCode).toBe(200);
     expect((await eventsOf(id)).find((e) => e.kind === 'checked')!.payload.training).toMatchObject({ from: 'recruitment', validUntil: '2027-01-31' });
+    // Auditor view analyst_training_v1: one row per signature that recorded a training (the refused ones left none).
+    const rows = await t.owner.unsafe(`select v.meaning, v.signed_by, v.signer_login, v.skill_code, v.training_source, v.trained_on::text, v.valid_until::text, v.method_code
+      from ${t.schema}_report.analyst_training_v1 v join analyses a on a.analysis_no = v.analysis_number where a.id = $1 order by v.signed_at`, [id]);
+    expect(rows).toMatchObject([
+      { meaning: 'performed', signed_by: 'ASHA', signer_login: 'asha', skill_code: 'SOP-QC-004', training_source: 'TIDE', valid_until: '2027-01-09' },
+      { meaning: 'verified', signed_by: 'MEERA', signer_login: 'meera', skill_code: 'SOP-QC-004', training_source: 'TIDE', valid_until: '2027-01-31' }]);
   });
 
   it('LIMS-40 Recruitment down: the signer ticks "I am trained in …"; the signature says training typed by hand, for QA', async () => {
@@ -149,6 +155,10 @@ describe('signing a step that names a training', () => {
     } finally { await restore(); }
     const events = await eventsOf(id);
     expect(events.find((e) => e.kind === 'done')!.payload.training).toEqual({ ...SKILL, from: 'hand', state: 'down' });
+    // Auditor view: training typed by hand is HAND and never counted valid at signing.
+    expect(await t.owner.unsafe(`select v.signed_by, v.training_source, v.valid_at_signing from ${t.schema}_report.analyst_training_v1 v
+      join analyses a on a.analysis_no = v.analysis_number where a.id = $1 order by v.signed_at`, [id])).toEqual([
+      { signed_by: 'ASHA', training_source: 'HAND', valid_at_signing: false }, { signed_by: 'KIRAN', training_source: 'HAND', valid_at_signing: false }]);
     expect(trainingTyped(events).map((x) => [x.kind, x.code, x.state])).toEqual([['done', 'SOP-QC-004', 'down'], ['checked', 'SOP-QC-004', 'down']]);
     const r = (await as('qaperson', 'GET', `/api/analyses/${id}/review`)).json() as { trainingTyped: { kind: string; personName: string; code: string }[] };
     expect(r.trainingTyped.map((x) => [x.kind, x.personName, x.code])).toEqual([['done', 'ASHA', 'SOP-QC-004'], ['checked', 'KIRAN', 'SOP-QC-004']]);

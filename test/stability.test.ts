@@ -347,6 +347,17 @@ describe('studies on the server', () => {
     const list = (await as('viewer', 'GET', '/api/stability/studies')).json();
     expect(list.studies.find((x: { id: number }) => x.id === s!.id).overdue).toBeGreaterThan(0);
     expect(list.due.some((x: { studyId: number; state: string }) => x.studyId === s!.id && x.state === 'overdue')).toBe(true);
+    // Auditor view stability_pull_v1: every time point with its due date and window, the late pull with its reason and deviation.
+    const rows = await t.owner.unsafe(`select condition_key, time_point_months as m, due_date::text as due, window_from::text as f, window_to::text as w, status, late, late_reason,
+      deviation_number, pulled_by, chamber_code from ${t.schema}_report.stability_pull_v1 where study_number = 'STB25009' order by condition_key desc, time_point_months`);
+    const pts = d.points as { condition: string; month: number; due: string; from: string; to: string; state: string }[];
+    expect(rows.length).toBe(pts.length);
+    for (const p of pts) {
+      const r = rows.find((x) => x.condition_key === p.condition && x.m === p.month)!;
+      expect([r.due, r.f, r.w, r.status], `${p.condition} ${p.month}`).toEqual([p.due, p.from, p.to, { pulled: 'PULLED', overdue: 'OVERDUE', due: 'DUE', 'not yet': 'NOT_YET' }[p.state]]);
+    }
+    expect(rows.find((x) => x.condition_key === 'lt' && x.m === 3)).toMatchObject({ status: 'PULLED', late: true, late_reason: 'Chamber room closed', deviation_number: 'DEV-26-014', pulled_by: 'SAMPLER', chamber_code: 'CH-01' });
+    expect(rows.find((x) => x.condition_key === 'lt' && x.m === 0)).toMatchObject({ status: 'OVERDUE', late: false, late_reason: null });
   });
 
   it('LIMS-28 an excursion entered with its readings lists the studies affected; a second person checks it; QC assesses it', async () => {
@@ -373,6 +384,11 @@ describe('studies on the server', () => {
     expect((await as('sampler2', 'POST', `/api/stability/excursions/${got.id}/check`, {})).statusCode).toBe(200);
     expect((await as('qcman', 'POST', `/api/stability/excursions/${got.id}/assess`, { text: 'Within 2 °C for 24 h: no impact on the samples' })).statusCode).toBe(200);
     expect((await x()).assessRefusal).toMatch(/already assessed/);
+    // Auditor view stability_excursion_v1: the period, the readings' range, the deviation, who checked and who assessed.
+    const [ev] = await t.owner.unsafe(`select chamber_code, readings, temperature_min::text, temperature_max::text, humidity_max::text, deviation_number, recorded_by, checked_by, assessed_by, impact_assessment
+      from ${t.schema}_report.stability_excursion_v1`);
+    expect(ev).toEqual({ chamber_code: 'CH-01', readings: 2, temperature_min: '31.0', temperature_max: '33.5', humidity_max: '78', deviation_number: 'DEV-26-014',
+      recorded_by: 'SAMPLER', checked_by: 'SAMPLER2', assessed_by: 'QCMAN', impact_assessment: 'Within 2 °C for 24 h: no impact on the samples' });
     const old = (await as('viewer', 'GET', '/api/stability/studies')).json().studies.find((x: { studyNo: string }) => x.studyNo === 'STB25009');
     expect((await as('viewer', 'GET', `/api/stability/studies/${old.id}`)).json().excursions).toEqual([expect.objectContaining({ id: got.id, deviation: 'DEV-26-014' })]);
     expect((await as('viewer', 'GET', `/api/stability/studies/${studyId}`)).json().excursions).toEqual([]);
