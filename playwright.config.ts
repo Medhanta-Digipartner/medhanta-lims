@@ -14,6 +14,7 @@ export default defineConfig({
     // Forms take times in the browser's zone; the plant is in India.
     timezoneId: 'Asia/Kolkata',
     trace: 'retain-on-failure',
+    ...(process.env.PW_CHROMIUM ? { launchOptions: { executablePath: process.env.PW_CHROMIUM } } : {}),
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
