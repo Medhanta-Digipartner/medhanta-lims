@@ -224,4 +224,19 @@ describe('the worksheet takes items from the inventory', () => {
     const r = await step('run', 'record', { values: { column: `lab:${col.id}` } });
     expect(r.json().problems[0]).toMatch(/cannot be used: retired on/);
   });
+
+  it('auditor round 3: lab_item_use_v1 names the lab item and lot each analysis step recorded, who and when', async () => {
+    const rows = await t.owner.unsafe(`select analysis_number, step_name, field_key, lab_item_id, lab_item_number, lab_item_kind, lab_item_name, lab_item_lot,
+        lab_item_serial, recorded_by, recorded_by_employee_id, corrected, current
+      from ${t.schema}_report.lab_item_use_v1 where lab_item_number = any($1) order by recorded_at, field_key`, [[ws.itemNo, vs.itemNo, col.itemNo, old.itemNo]]);
+    expect(rows.map((r) => [r.lab_item_number, r.lab_item_kind, r.field_key, r.current, r.corrected])).toEqual([
+      [ws.itemNo, 'working', 'std', true, false], [vs.itemNo, 'vs', 'vs', true, false], [col.itemNo, 'column', 'column', true, false]]);
+    expect(rows[0]).toMatchObject({ lab_item_name: 'Examplol WS 2', lab_item_lot: 'WS-26-02', recorded_by: 'ANALYST', analysis_number: expect.stringMatching(/^LA/),
+      step_name: expect.stringContaining('Stage 0 › ') });
+    expect(rows[2]).toMatchObject({ lab_item_serial: 'SN-0091' });
+    expect(rows[0]!.recorded_by_employee_id).toMatch(/^[0-9a-f-]{36}$/);
+    // The same id as lab_item_v1, so the auditor reads the item's expiry and status there.
+    const [item] = await t.owner.unsafe(`select item_id from ${t.schema}_report.lab_item_v1 where item_number = $1`, [ws.itemNo]);
+    expect(rows[0]!.lab_item_id).toBe(item!.item_id);
+  });
 });

@@ -69,7 +69,8 @@
     "em_trend_review_v1",
     "em_plan_v1",
     "method_report_v1",
-    "reserve_sample_v1"
+    "reserve_sample_v1",
+    "lab_item_use_v1"
   ],
   "reads": {
     "master_data": [
