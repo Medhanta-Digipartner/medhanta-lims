@@ -18,7 +18,7 @@ import { adverseTrends, type Adverse, type EmResult, type Isolate } from '../../
 import type { MonitoringDoc } from '../../shared/master/monitoring.js';
 import type { SamplingKind } from '../../shared/master/monitoring.js';
 import {
-  CAPABILITY_MIN_N, TAT_DEFAULT_DAYS, assignRefusal, capabilityNeeds, chartTrend, trendedTest, dueOn, kpis, plantDay, summaryOf, addDays,
+  CAPABILITY_MIN_N, TAT_DEFAULT_DAYS, TREND_RULES, assignRefusal, capabilityNeeds, chartTrend, trendedTest, dueOn, kpis, plantDay, summaryOf, addDays,
   type KpiAnalysis, type KpiSample,
 } from '../../shared/engine/trends.js';
 import { l18ControlChart, NELSON_RULES } from '../../shared/templates/lab-trend.js';
@@ -214,7 +214,7 @@ export function trendRoutes(app: FastifyInstance, sql: Sql) {
     const oot = await sql<{ sampleId: number; analysisNo: string; answer: string }[]>`
       select sample_id::int as "sampleId", payload->>'analysisNo' as "analysisNo", payload->>'answer' as answer from sample_events
       where sample_id = any(${ids}) and kind = 'oot_answered' and payload->>'test' = ${p.data.test}`;
-    const c = l18ControlChart({ points: rows.map((r) => ({ value: r.value, unit: r.unit })), ...(limit ? { limit } : {}) });
+    const c = l18ControlChart({ points: rows.map((r) => ({ value: r.value, unit: r.unit })), rules: TREND_RULES, ...(limit ? { limit } : {}) });
     return {
       series: p.data.series, test: p.data.test, testName: last.testName, unit, item: last.purpose === 'monitoring' ? { code: last.point, name: last.pointName } : { code: last.item.code, name: last.item.name },
       spec: v ? { number: v.number, versionNo: v.versionNo, limit: limit ?? null, trendLimit: t?.trendLimit ?? null } : null,
@@ -226,7 +226,7 @@ export function trendRoutes(app: FastifyInstance, sql: Sql) {
         movingRanges: c.movingRanges.map(str), mrBreaks: c.mrBreaks, specLow: str(c.specLow), specHigh: str(c.specHigh), cpk: c.n >= CAPABILITY_MIN_N ? str(c.cpk) : null, ppk: c.n >= CAPABILITY_MIN_N ? str(c.ppk) : null,
         capability: c.cpk || c.ppk ? capabilityNeeds(c.n) : null, breaks: c.breaks } : null,
       message: c.ok ? null : c.message,
-      rules: NELSON_RULES,
+      rules: Object.fromEntries(TREND_RULES.map((n) => [n, NELSON_RULES[n]])),
     };
   });
 

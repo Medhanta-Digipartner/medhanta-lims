@@ -40,6 +40,8 @@ export interface L18Input {
   readonly limit?: Limit;
   /** Display decimals in the worked line (default 3). */
   readonly decimals?: number;
+  /** The Nelson rules to apply, by number (default all eight). */
+  readonly rules?: readonly number[];
 }
 
 /** One rule break: the rule, its words, and the points (1-based, in the order given) that make it. */
@@ -168,7 +170,7 @@ export function l18ControlChart(i: L18Input): Outcome<L18Output> {
     if (specLow && specHigh && !specHigh.gt(specLow)) refuse('The upper specification limit must be above the lower one');
     const two = specLow !== null && specHigh !== null;
     const cap = (s: Dec) => (two ? Dec.min(specHigh!.minus(allMean), allMean.minus(specLow!)).div(s.times(3)) : null);
-    const breaks = nelson(x, mean, sigma);
+    const breaks = nelson(x, mean, sigma).filter((r) => !i.rules || i.rules.includes(r.rule));
     const last = n;
     const lastPoint = [...new Set(breaks.filter((r) => r.points.includes(last)).map((r) => r.rule))].sort((a, c) => a - c);
     const lastOutOfSpec = i.limit ? checkLimit(x[n - 1]!, unit.symbol, i.limit).pass === false : false;

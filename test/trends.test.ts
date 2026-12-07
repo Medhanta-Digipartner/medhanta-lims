@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { call, freshApp, login, proofFor, seedUser, type TestApp, validatedOutside } from './helpers.js';
 import { small } from './engine-fixture.js';
 import { specSchema, type SpecDoc } from '../shared/master/spec.js';
+import { l18ControlChart } from '../shared/templates/lab-trend.js';
 import {
-  CAPABILITY_MIN_N, TAT_DEFAULT_DAYS, TREND_MIN_HISTORY, addDays, capabilityNeeds, trendedTest, assignRefusal, chartTrend, daysFrom, dueOn, kpis, summaryOf, type KpiAnalysis, type KpiSample,
+  CAPABILITY_MIN_N, TAT_DEFAULT_DAYS, TREND_MIN_HISTORY, TREND_RULES, addDays, capabilityNeeds, trendedTest, assignRefusal, chartTrend, daysFrom, dueOn, kpis, summaryOf, type KpiAnalysis, type KpiSample,
 } from '../shared/engine/trends.js';
 
 // Trends, KPIs, the workload planner and the APQR data (plan 2.10, 2.11; LIMS-25, LIMS-42).
@@ -42,6 +43,32 @@ describe('control chart flag of a new result', () => {
     expect(trendedTest({ limitType: 'not more than', limit: { high: '6000' } })).toBe(true);
     expect(trendedTest({ limitType: 'range', limit: { low: '95.0', high: '105.0' } })).toBe(true);
     expect(trendedTest(undefined)).toBe(true);
+  });
+
+  it('LIMS-25 P-16: only Nelson rules 1 and 2 by default; a rule 3 pattern alone is not out of trend', () => {
+    expect(TREND_RULES).toEqual([1, 2]);
+    // Five rises then a sixth (5.85 … 6.10): rule 3 of the eight; within 3 sigma (mean 5.985, sigma 0.0936) and not nine on one side.
+    const rising = ['6.0', '6.1', '5.9', '6.0', '6.1', '5.85', '5.9', '5.95', '6.0', '6.05'].map((value) => ({ value, unit: '' }));
+    const all = l18ControlChart({ points: [...rising, { value: '6.1', unit: '' }], baseline: 10 });
+    expect(all.ok && all.lastPoint).toEqual([3]);
+    expect(chartTrend(rising, { value: '6.1', unit: '' })).toBeNull();
+    expect(summaryOf([...rising, { value: '6.1', unit: '' }]).rules).toEqual([]);
+    // Rule 2: the ninth in a row above the centre line (mean 5.95) is flagged.
+    const above = ['5.5', '5.6', '6.1', '6.0', '6.1', '6.0', '6.1', '6.0', '6.1', '6.0'].map((value) => ({ value, unit: '' }));
+    expect(chartTrend(above, { value: '6.05', unit: '' })).toBe('control chart of the last 10 decided results: Nelson rule 2 (nine points in a row on the same side of the centre line)');
+  });
+
+  it('LIMS-25 LIMS-36 P-16: microbial counts (a limit in CFU) are not Nelson-trended; they are judged by their alert and action levels', () => {
+    // Mostly 0: charted, a new 0 would break rule 2 (nine in a row below the mean); so these tests are not trended at all.
+    const zeros = ['1', '2', '0', '0', '0', '0', '0', '0', '0', '0'].map((value) => ({ value, unit: 'CFU' }));
+    expect(chartTrend(zeros, { value: '0', unit: 'CFU' })).toMatch(/Nelson rule 2/);
+    expect(trendedTest({ limitType: 'alert and action', limit: { high: '5', unit: 'CFU' } })).toBe(false);
+    expect(trendedTest({ limitType: 'alert and action', limit: { high: '5', unit: 'CFU/m³' } })).toBe(false);
+    expect(trendedTest({ limitType: 'not more than', limit: { high: '100', unit: 'CFU/mL' } })).toBe(false);
+    expect(trendedTest({ limitType: 'not more than', limit: { high: '1000', unit: 'cfu/g' } })).toBe(false);
+    // Water chemistry (TOC, conductivity) is a measured quantity: still trended.
+    expect(trendedTest({ limitType: 'alert and action', limit: { high: '500', unit: 'ppb' } })).toBe(true);
+    expect(trendedTest({ limitType: 'not more than', limit: { high: '1.3', unit: 'µS/cm' } })).toBe(true);
   });
 });
 

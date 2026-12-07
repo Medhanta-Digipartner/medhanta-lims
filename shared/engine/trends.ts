@@ -14,6 +14,11 @@ import type { SamplePurpose } from './sample.js';
 export const TREND_MIN_HISTORY = 10;
 /** And at most the latest this many (the limits follow the process as it is now). */
 export const TREND_WINDOW = 30;
+/**
+ * P-16: the Nelson rules QLIMS applies: 1 (a point beyond 3 sigma) and 2 (nine in a row on one side of the centre line).
+ * All eight flagged about 3 % of stable results; the other six stay in template L18 for a chart asked for them.
+ */
+export const TREND_RULES: readonly number[] = [1, 2];
 
 /**
  * LIMS-25: the control-chart flag of a new result (null: none). The chart's limits come from the earlier decided results
@@ -24,7 +29,7 @@ export const TREND_WINDOW = 30;
 export function chartTrend(history: readonly { value: string; unit: string }[], result: { value: string; unit: string }, limit?: Limit): string | null {
   const h = history.slice(-TREND_WINDOW);
   if (h.length < TREND_MIN_HISTORY) return null;
-  const r = l18ControlChart({ points: [...h, result].map((p) => ({ value: p.value, unit: p.unit })), baseline: h.length, ...(limit ? { limit } : {}) });
+  const r = l18ControlChart({ points: [...h, result].map((p) => ({ value: p.value, unit: p.unit })), baseline: h.length, rules: TREND_RULES, ...(limit ? { limit } : {}) });
   if (!r.ok || r.lastOutOfSpec || !r.lastPoint.length) return null;
   return `control chart of the last ${h.length} decided results: ${r.lastPoint.map((n) => `Nelson rule ${n} (${NELSON_RULES[n]!.toLowerCase()})`).join('; ')}`;
 }
@@ -41,10 +46,13 @@ export const capabilityNeeds = (n: number) => (n < CAPABILITY_MIN_N ? `Cpk and P
  * A specification test is trended (control charts, the trend flag, Cpk) only when its result is a measured quantity: not
  * a "conforms" test (description, sterility), not an identity test, and not a count that must be zero ("not more than
  * 0": visible particles, defects), whose every result is 0 (jan check J-6: "Description (nos)" was charted).
+ * P-16: nor a microbial count (a limit in CFU: EM plates and air, water microbiology, bioburden): mostly 0, so the Nelson
+ * rules flag nearly every result; it is judged by its alert and action levels (or its limit) only.
  */
-export function trendedTest(t: { limitType?: string; limit?: { low?: string; high?: string } | undefined; identity?: boolean | undefined } | undefined): boolean {
+export const microCount = (t: { limit?: { unit?: string } | undefined }) => /^cfu\b/i.test(t.limit?.unit ?? '');
+export function trendedTest(t: { limitType?: string; limit?: { low?: string; high?: string; unit?: string } | undefined; identity?: boolean | undefined } | undefined): boolean {
   if (!t) return true;
-  if (t.limitType === 'conforms' || t.identity) return false;
+  if (t.limitType === 'conforms' || t.identity || microCount(t)) return false;
   const zeroCount = t.limitType === 'not more than' && !t.limit?.low && t.limit?.high !== undefined && Number(t.limit.high) === 0;
   return !zeroCount;
 }
@@ -55,7 +63,7 @@ export interface Summary { n: number; min: string | null; max: string | null; me
 export function summaryOf(values: readonly { value: string; unit: string }[], limit?: Limit, dp = 3): Summary {
   const f = (x: Dec | null) => (x === null ? null : x.toFixed(dp, Dec.ROUND_HALF_UP));
   if (!values.length) return { n: 0, min: null, max: null, mean: null, sd: null, cpk: null, rules: [] };
-  const r = l18ControlChart({ points: values.map((p) => ({ value: p.value, unit: p.unit })), ...(limit ? { limit } : {}) });
+  const r = l18ControlChart({ points: values.map((p) => ({ value: p.value, unit: p.unit })), rules: TREND_RULES, ...(limit ? { limit } : {}) });
   if (r.ok) return { n: r.n, min: f(r.min), max: f(r.max), mean: f(r.mean), sd: f(r.sd), cpk: r.cpk && r.n >= CAPABILITY_MIN_N ? r.cpk.toFixed(2, Dec.ROUND_HALF_UP) : null, rules: [...new Set(r.breaks.map((b) => b.rule))] };
   // One result, or results that do not vary: the plain figures (no sigma, no Cpk).
   const xs = values.map((p) => new Dec(p.value));

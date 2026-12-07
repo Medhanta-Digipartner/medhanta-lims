@@ -455,4 +455,33 @@ describe('EM and water on the server', () => {
       from ${t.schema}_report.em_excursion_v1 where origin = 'IMPORT'`)).toEqual([{ origin: 'IMPORT', sample_number: null, import_file_name: 'PC-B101.csv', d: yesterday, taken: yesterday, room_code: 'B101',
       level: 'ACTION', status: 'OPEN', recorded_by: 'SAMPLER', confirmed_by: 'SAMPLER2', deviation_number: 'DEV-26-201' }]);
   });
+
+  it('LIMS-25 LIMS-36 P-16: a point\'s colony counts (mostly 0) get no Nelson trend flag; they are judged by the alert and action limits only', async () => {
+    const plate = async (reading: string, failing = false) => {
+      const r = await as('sampler', 'POST', '/api/em/take', { planVersionId: planId, point: 'p1', sampling: 'sp', reason: 'Extra plate for the trend check' });
+      expect(r.statusCode, r.body).toBe(200);
+      const id = r.json().sampleId as number;
+      expect((await as('sampler', 'POST', `/api/samples/${id}/receive`, { condition: 'Plate closed' })).statusCode).toBe(200);
+      await analysed(emMethod.id, id, reading, failing);
+      return id;
+    };
+    // Ten more decided plates (after the 7 CFU above), 1 and 0 CFU: a new 0 would be the ninth 0 in a row, below the
+    // mean (Nelson rule 2), if charted.
+    for (const reading of ['1', '0', '0', '0', '0', '0', '0', '0', '0', '0']) {
+      const id = await plate(reading);
+      const d = (await as('qcman', 'GET', `/api/samples/${id}`)).json();
+      const ap = await as('qcman', 'POST', `/api/samples/${id}/approve`, { proof: proofFor('qcman'), contentHash: d.decisionHash });
+      expect(ap.statusCode, ap.body).toBe(200);
+    }
+    const quiet = await plate('0');
+    const q = (await as('qcman', 'GET', `/api/samples/${quiet}`)).json();
+    expect(q.oot).toEqual([]);
+    expect(q.approvalProblems).toEqual([]);
+    // Over the action limit: still an action excursion (and an OOS), no trend flag.
+    const high = await plate('7', true);
+    expect((await as('qcman', 'GET', `/api/samples/${high}`)).json().oot).toEqual([]);
+    const pending = (await as('viewer', 'GET', '/api/em/excursions')).json().pending as { sampleId: number; level: string }[];
+    expect(pending.find((p) => p.sampleId === high)).toMatchObject({ level: 'action' });
+    expect(pending.find((p) => p.sampleId === quiet)).toBeUndefined();
+  }, 120_000);
 });
