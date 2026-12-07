@@ -370,6 +370,10 @@ describe('on the server', () => {
     expect(r.statusCode, r.body).toBe(200);
     const [row] = await t.owner.unsafe(`select analysis_number from ${t.schema}_report.result_v1 where coa_number = '${(r.json() as { coaNo: string }).coaNo}' and test_key = 'id'`);
     expect(row).toEqual({ analysis_number: [c1, c2, c3].map((x) => x.analysisNo).join(', ') });
+    // P-18: result_people_v1 reads the people of every container's analysis (the analysis number is their list).
+    const [who] = await t.owner.unsafe(`select p.analysis_number, p.analysts, p.reviewed_by, p.reviewers, p.performed_from is not null as performed
+      from ${t.schema}_report.result_people_v1 p join ${t.schema}_report.result_v1 r using (result_id) where r.coa_number = $1 and r.test_key = 'id'`, [(r.json() as { coaNo: string }).coaNo]);
+    expect(who).toEqual({ analysis_number: row!.analysis_number, analysts: ['ANALYST'], reviewed_by: 'REVIEWER', reviewers: ['REVIEWER'], performed: true });
     // P-8: result_v1 says which result is the specification's identity test (MMS ticks identity from it, not from the name).
     const ids = await t.owner.unsafe(`select test_key, identity from ${t.schema}_report.result_v1 where coa_number = '${(r.json() as { coaNo: string }).coaNo}' order by test_key`);
     expect(ids).toEqual([{ test_key: 'id', identity: true }, { test_key: 'ph', identity: false }]);
@@ -425,6 +429,13 @@ describe('on the server', () => {
     const rows = await t.owner.unsafe(`select test_key, outside_lab, analysis_number, method_code, reported from ${t.schema}_report.result_v1 where coa_number = '${coaNo}' order by test_key`);
     expect(rows).toEqual([{ test_key: 'id', outside_lab: null, analysis_number: expect.stringMatching(/^LA/), method_code: 'IR', reported: '6.0' },
       { test_key: 'ph', outside_lab: 'Demo Analytical Services', analysis_number: 'DAS-2026-117', method_code: 'Outside lab: Demo Analytical Services', reported: '6.4' }]);
+    // P-18: result_people_v1 names the outside result's lab and report, who typed it and the second person's check.
+    const [pp] = await t.owner.unsafe(`select p.analysts, p.reviewed_by, p.outside_lab, p.outside_report_number, p.outside_entered_by, p.outside_checked_by, p.outside_checker_login,
+        p.outside_checked_at is not null as checked, p.outside_checker_employee_id = u.employee_id as same_key, p.outside_certificate_fields_checked
+      from ${t.schema}_report.result_people_v1 p join ${t.schema}_report.result_v1 r using (result_id) join users u on u.username = 'reviewer'
+      where r.coa_number = $1 and r.test_key = 'ph'`, [coaNo]);
+    expect(pp).toEqual({ analysts: [], reviewed_by: null, outside_lab: 'Demo Analytical Services', outside_report_number: 'DAS-2026-117', outside_entered_by: 'ANALYST',
+      outside_checked_by: 'REVIEWER', outside_checker_login: 'reviewer', checked: true, same_key: true, outside_certificate_fields_checked: null });
     const s = (await loadSampleRow(t.sql, sid))!;
     const [ev] = await t.owner`select e.id::int, e.kind, e.payload, e.person_id::int as person, 'QCUSER' as "personName", e.at, null as signature from sample_events e where e.sample_id = ${sid} and e.kind = 'approved'`;
     const text = pdfText(coaDoc({ sample: s, spec: spec(), specVersion: 1, decision: ev as never }, 'VIEWER'));

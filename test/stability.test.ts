@@ -362,8 +362,8 @@ describe('studies on the server', () => {
     expect(await t.owner.unsafe(`select distinct p.chamber_code, p.chamber_master_id, p.pulled_by_employee_id = u.employee_id as same from ${t.schema}_report.stability_pull_v1 p
       join users u on u.username = 'sampler' where p.study_number = 'STB25009' and p.condition_key = 'lt' and p.time_point_months = 3`)).toEqual([{ chamber_code: 'CH-01', chamber_master_id: 'eq-ch1', same: true }]);
     // The pack per study: the protocol's container closure (no matrixing cell here).
-    expect(await t.owner.unsafe(`select distinct p.pack, p.matrix_cell, s.container_closure = p.pack as same from ${t.schema}_report.stability_pull_v1 p
-      join ${t.schema}_report.stability_v1 s using (study_id) where p.study_number = 'STB25009'`)).toEqual([{ pack: 'Alu-Alu blister, 10 tablets', matrix_cell: null, same: true }]);
+    expect(await t.owner.unsafe(`select distinct p.pack, p.matrix_cell, s.container_closure = p.pack as same, s.pack = p.pack as same_pack from ${t.schema}_report.stability_pull_v1 p
+      join ${t.schema}_report.stability_v1 s using (study_id) where p.study_number = 'STB25009'`)).toEqual([{ pack: 'Alu-Alu blister, 10 tablets', matrix_cell: null, same: true, same_pack: true }]);
   });
 
   it('LIMS-28 an excursion entered with its readings lists the studies affected; a second person checks it; QC assesses it', async () => {

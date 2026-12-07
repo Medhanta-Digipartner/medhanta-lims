@@ -234,6 +234,10 @@ describe('the worksheet takes items from the inventory', () => {
     expect(rows[0]).toMatchObject({ lab_item_name: 'Examplol WS 2', lab_item_lot: 'WS-26-02', recorded_by: 'ANALYST', analysis_number: expect.stringMatching(/^LA/),
       step_name: expect.stringContaining('Stage 0 › ') });
     expect(rows[2]).toMatchObject({ lab_item_serial: 'SN-0091' });
+    // Auditor round 4: the qualification (working standard) or standardisation (VS) in force when used, and its check.
+    const q = await t.owner.unsafe(`select lab_item_number, qualified_at_use is not null as qualified, qualification_checked_at_use as checked
+      from ${t.schema}_report.lab_item_use_v1 where lab_item_number = any($1) order by recorded_at, field_key`, [[ws.itemNo, vs.itemNo, col.itemNo]]);
+    expect(q.map((r) => [r.lab_item_number, r.qualified, r.checked])).toEqual([[ws.itemNo, true, true], [vs.itemNo, true, true], [col.itemNo, false, null]]);
     expect(rows[0]!.recorded_by_employee_id).toMatch(/^[0-9a-f-]{36}$/);
     // The same id as lab_item_v1, so the auditor reads the item's expiry and status there.
     const [item] = await t.owner.unsafe(`select item_id from ${t.schema}_report.lab_item_v1 where item_number = $1`, [ws.itemNo]);
