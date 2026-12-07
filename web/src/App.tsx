@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, can, type Me } from './api.js';
 import { Login } from './pages/Login.js';
 import { MyWork } from './floor/MyWork.js';
@@ -17,11 +17,17 @@ import { Stability } from './stability/Stability.js';
 import { Em } from './em/Em.js';
 import { Trends } from './trends/Trends.js';
 import { setServerTime } from './clock.js';
+import { onSessionEnd, returnAfterSignIn, sessionEnded } from './session.js';
 
 type Page = 'home' | 'masters' | 'specs' | 'samples' | 'inventory' | 'stability' | 'em' | 'trends';
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
+  // P-12: a 401 from any call shows Sign in (with one line saying why) instead of a signed-in screen with empty lists.
+  const [ended, setEnded] = useState(false);
+  const signedIn = useRef(false);
+  const returned = useRef(false);
+  useEffect(() => onSessionEnd(() => { if (signedIn.current) setEnded(true); signedIn.current = false; setMe(null); }), []);
   const [page, setPage] = useState<Page>('home');
   // A tab clicked again (or from one of its sub-screens) opens the tab's own list: its screen starts afresh.
   const [visit, setVisit] = useState(0);
@@ -48,7 +54,11 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      setMe((await api<{ me: Me | null }>('GET', '/api/session')).me);
+      const m = (await api<{ me: Me | null }>('GET', '/api/session')).me;
+      if (!m && signedIn.current) return sessionEnded();
+      signedIn.current = !!m;
+      setMe(m);
+      if (m && !returned.current) { returned.current = true; returnAfterSignIn(); }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setMe(null);
       else throw e;
@@ -74,11 +84,13 @@ export function App() {
   useEffect(() => { if (route.sample) setPage('samples'); }, [route.sample]);
 
   if (me === undefined) return <>{banner}<main className="page">Loading…</main></>;
-  if (me === null) return <>{banner}<Login /></>;
+  if (me === null) return <>{banner}<Login ended={ended} /></>;
 
   // Ends the core session too (shared terminals, one person per browser): the browser goes to core's sign-out page.
   const logout = async () => {
     const r = await api<{ logoutUrl: string | null }>('POST', '/api/logout');
+    signedIn.current = false;
+    setEnded(false);
     setMe(null);
     if (r.logoutUrl) window.location.assign(r.logoutUrl);
   };

@@ -1,5 +1,6 @@
 import { plantClock } from '../../shared/plant-time.js';
 import { plainProblem } from '../../shared/plain-problem.js';
+import { sessionEnded } from './session.js';
 
 export class ApiError extends Error {
   constructor(
@@ -35,6 +36,8 @@ async function request<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string,
     credentials: 'same-origin',
   });
   const data = await res.json().catch(() => ({}));
+  // P-12: an ended session shows Sign in (a wrong password when signing also answers 401, but is not the session).
+  if (res.status === 401 && data.error === 'not_logged_in') sessionEnded();
   // A field's problem in plain words, never the checks' own text ("Quantity: at most 60 characters").
   if (!res.ok) {
     const problems = ((data.problems ?? []) as string[]).map(plainProblem);
