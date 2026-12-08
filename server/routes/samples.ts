@@ -53,6 +53,8 @@ export interface SampleItem { of: Of | 'room' | 'water'; itemId: string; code: s
 export interface MonitoringTaken {
   planVersionId: number; planMasterId: number; planNumber: string; planVersionNo: number; point: string; pointCode: string; pointName: string;
   sampling: string; kind: string; frequency: string; state: string | null; grade: string | null; critical: boolean; identify: string;
+  // The point's own grade when cleaner than the room's (1.28.40); absent on samples taken before: the room's grade.
+  pointGrade?: string | null;
   testKey: string; limit: import('../../shared/master/schema.js').Limit | null; takenOn: string; shift: number | null; batch: string | null; person: string | null;
 }
 export interface SampleRow {

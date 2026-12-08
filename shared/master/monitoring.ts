@@ -30,6 +30,7 @@ export type WaterSystem = keyof typeof WATER_SYSTEMS;
 /** The tests each water system's pharmacopoeial specification needs at its points (LIMS-37). */
 export const WATER_NEEDS: Record<WaterSystem, readonly SamplingKind[]> = { PW: ['TOC', 'conductivity', 'micro'], WFI: ['TOC', 'conductivity', 'micro', 'endotoxin'] };
 export const GRADES = ['A', 'B', 'C', 'D'] as const;
+export type Grade = (typeof GRADES)[number];
 /** When the isolates of a plate are identified: never, on an action excursion, or on any growth. */
 export const IDENTIFY = ['no', 'on action', 'any growth'] as const;
 export type Identify = (typeof IDENTIFY)[number];
@@ -59,6 +60,10 @@ export const pointSchema = z.object({
   of: z.enum(['room', 'water']),
   // A room of master data, its code, name and grade as read when the plan was saved.
   room: z.object({ itemId: z.string().min(1).max(100), code: text(60), name: text(), grade: text(10) }).strict().optional(),
+  // The point's own clean-room grade when it is cleaner than its room's (a grade A zone, e.g. under a LAF, in a grade B
+  // room; EU GMP Annex 1); empty: the room's grade. Its grade sets the excursion level (grade A: any colony) and the
+  // adverse-trend default (1.28.40).
+  grade: z.enum(GRADES).optional(),
   // A water system and the loop or outlet ("Loop 1, outlet 4").
   system: z.enum(Object.keys(WATER_SYSTEMS) as [WaterSystem, ...WaterSystem[]]).optional(),
   // A critical location (next to open product, library 8c-33).
@@ -81,9 +86,16 @@ export type MonitoringDoc = z.infer<typeof monitoringSchema>;
 export type MonitoringPoint = z.infer<typeof pointSchema>;
 export type Sampling = z.infer<typeof samplingSchema>;
 
-/** Where a point is, in words: "B101 Filling room (grade B)" or "Purified water". */
-export const pointWhere = (p: Pick<MonitoringPoint, 'of' | 'room' | 'system'>) =>
-  (p.of === 'room' ? (p.room ? `${p.room.code} ${p.room.name} (grade ${p.room.grade || '?'})` : '(no room)') : p.system ? WATER_SYSTEMS[p.system] : '(no system)');
+/** Where a point is, in words: "B101 Filling room (grade B)", "B101 Filling room (grade B; point grade A)" or "Purified water". */
+export const pointWhere = (p: Pick<MonitoringPoint, 'of' | 'room' | 'system'> & { grade?: string | undefined }) =>
+  (p.of === 'room' ? (p.room ? `${p.room.code} ${p.room.name} (grade ${p.room.grade || '?'}${p.grade && p.grade !== p.room.grade ? `; point grade ${p.grade}` : ''})` : '(no room)')
+    : p.system ? WATER_SYSTEMS[p.system] : '(no system)');
+/** The grade a room point is judged by: its own, else its room's; null for water. */
+export const pointGrade = (p: Pick<MonitoringPoint, 'of' | 'room'> & { grade?: string | undefined }): string | null =>
+  (p.of === 'room' ? (p.grade ?? p.room?.grade ?? null) : null);
+
+/** The grade a taken EM sample is judged by: its point's own grade, else its room's (samples taken before 1.28.40). */
+export const judgedGrade = (m: { grade: string | null; pointGrade?: string | null | undefined }) => m.pointGrade ?? m.grade;
 
 /** A specification version as the server read it for a plan: its state and document. */
 export interface PlanSpec { state: string; doc: SpecDoc }
@@ -115,7 +127,9 @@ export function monitoringChecks(doc: MonitoringDoc, specs: (masterId: number) =
     if (p.of === 'room') {
       if (!p.room) error(path, `${p.code}: pick its room from master data.`, rule);
       else if (!(GRADES as readonly string[]).includes(p.room.grade)) error(path, `${p.code}: master data gives room ${p.room.code} no clean-room grade (A, B, C or D); its limits cannot be checked.`, rule);
+      else if (p.grade && p.grade > p.room.grade) error(path, `${p.code}: point grade ${p.grade} is less clean than its room (grade ${p.room.grade}); a point is graded as its room or cleaner (a grade A zone in a grade B room).`, rule);
     } else if (!p.system) error(path, `${p.code}: pick its water system.`, rule);
+    if (p.of === 'water' && p.grade) error(path, `${p.code}: a water point has no clean-room grade.`, rule);
     if (!p.samplings.length) error(path, `${p.code}: say what is sampled there.`, rule);
     p.samplings.forEach((s, j) => {
       const sp = `${path}.samplings[${j}]`;
@@ -143,7 +157,7 @@ export function monitoringChecks(doc: MonitoringDoc, specs: (masterId: number) =
       if (PER_FT3.test(l.unit)) error(sp, `${what}: the limit is per cubic foot (${l.unit}); limits are per m³ (1 per ft³ = 35.3 per m³): convert it in the specification.`, rule);
       else if (s.kind === 'active air' && !PER_M3.test(l.unit)) error(sp, `${what}: an active air limit is per m³ of air, not ${l.unit || 'without a unit'}.`, rule);
       if (COLONY_KINDS.includes(s.kind) && !/cfu/i.test(l.unit)) error(sp, `${what}: a plate or micro count is in CFU, not ${l.unit || 'without a unit'}.`, rule);
-      if (p.room?.grade === 'A' && COLONY_KINDS.includes(s.kind) && num(l.high) !== undefined && num(l.high)! > 0) {
+      if (pointGrade(p) === 'A' && COLONY_KINDS.includes(s.kind) && num(l.high) !== undefined && num(l.high)! > 0) {
         warn(sp, `${what}: grade A acts on any colony, whatever the limit (${limitWords(l)}): one colony opens an investigation.`, rule);
       }
       limits.push({ point: p.key, kind: s.kind, ...(s.state ? { state: s.state } : {}), limit: l });

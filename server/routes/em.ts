@@ -14,7 +14,7 @@ import { sampleTestResults } from './analyses.js';
 import type { SpecDoc } from '../../shared/master/spec.js';
 import { limitText } from '../../shared/master/spec.js';
 import { DEVIATION_DONE } from '../../shared/engine/release.js';
-import { COLONY_KINDS, PERSON_KINDS, WATER_SYSTEMS, pointWhere, type MonitoringDoc, type MonitoringPoint, type Sampling, type SamplingKind } from '../../shared/master/monitoring.js';
+import { COLONY_KINDS, PERSON_KINDS, WATER_SYSTEMS, judgedGrade, pointGrade, pointWhere, type MonitoringDoc, type MonitoringPoint, type Sampling, type SamplingKind } from '../../shared/master/monitoring.js';
 import {
   REPORT_LAYOUTS, batchRoomCheck, dueList, excursionLevel, excursionRefusal, excursionStatus, parseReport, periodOf, rowWords,
   type ExcursionAction, type ExcursionEvent, type ExcursionFacts, type Level, type ReportKind, type ReportRow, type Take,
@@ -56,7 +56,7 @@ async function takenSamples(q: Sql | Tx, filter: { planMasterId?: number; point?
 async function resultOf(q: Sql | Tx, t: Taken) {
   const r = (await sampleTestResults(q, t.id))[t.m.testKey]?.filter((a) => a.status === 'reviewed' && a.result).at(-1);
   if (!r?.result) return null;
-  const lv = excursionLevel(r.result, t.m.limit ?? undefined, t.m.grade, t.m.kind as SamplingKind);
+  const lv = excursionLevel(r.result, t.m.limit ?? undefined, judgedGrade(t.m), t.m.kind as SamplingKind);
   return { analysisNo: r.analysisNo, value: shownFigure(r.result.value, t.m.limit as { low?: string; high?: string } | null), unit: r.result.unit, shown: r.result.shown, level: lv.level as Level, why: lv.why,
     growth: COLONY_KINDS.includes(t.m.kind as SamplingKind) && Number(r.result.value) > 0 };
 }
@@ -226,7 +226,7 @@ export function emRoutes(app: FastifyInstance, sql: Sql) {
         if (!spec || !test) throw new EmError(409, 'no_spec', [`${what}: specification ${s.spec!.number} has no effective version with the test ${s.spec!.testName}: a sample is tested against the effective version only.`]);
         const monitoring: MonitoringTaken = {
           planVersionId: plan.id, planMasterId: plan.masterId, planNumber: plan.doc.header.number, planVersionNo: plan.versionNo, point: pt.key, pointCode: pt.code, pointName: pt.name,
-          sampling: s.key, kind: s.kind, frequency: s.frequency, state: s.state ?? null, grade: pt.room?.grade ?? null, critical: pt.critical, identify: s.identify,
+          sampling: s.key, kind: s.kind, frequency: s.frequency, state: s.state ?? null, grade: pt.room?.grade ?? null, pointGrade: pointGrade(pt), critical: pt.critical, identify: s.identify,
           testKey: test.key, limit: test.limit ?? null, takenOn: now, shift: b.shift ?? null, batch: b.batch ?? null, person: b.person ?? null,
         };
         const sample = await newSample(tx, user.id, { specVersionId: spec.id, purpose: 'monitoring', lotNo: pt.code, item, source, quantity: s.quantity, containers: null, monitoring });
@@ -314,7 +314,7 @@ export function emRoutes(app: FastifyInstance, sql: Sql) {
         if (r.level === 'alert' && b.deviation) throw new EmError(400, 'invalid', [`${t.sampleNo} is over its alert limit only: a trend watch, no investigation.`]);
         const [spec] = await tx<{ doc: SpecDoc }[]>`select doc from master_versions where id = ${t.specVersionId}`;
         const test = spec?.doc.tests.find((x) => x.key === t.m.testKey);
-        const point = { code: t.m.pointCode, name: t.m.pointName, of: t.item.of, where: t.item.of === 'room' ? `${t.item.code} ${t.item.name}` : t.item.name, grade: t.m.grade,
+        const point = { code: t.m.pointCode, name: t.m.pointName, of: t.item.of, where: t.item.of === 'room' ? `${t.item.code} ${t.item.name}` : t.item.name, grade: judgedGrade(t.m),
           kind: t.m.kind, state: t.m.state, identify: t.m.identify, plan: t.m.planNumber };
         const result = { shown: r.shown, value: r.value, unit: r.unit, limit: test ? limitText(test) : '', growth: r.growth, analysisNo: r.analysisNo, why: r.why };
         const [x] = await tx<{ id: number }[]>`

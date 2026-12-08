@@ -85,6 +85,7 @@ function ChartsTab({ onSample }: { onSample: (id: number) => void }) {
             <p className="tr-shown">{c.chart.shown}{c.chart.cpk ? ` · Cpk ${Number(c.chart.cpk).toFixed(2)}` : ''}{c.chart.ppk ? ` · Ppk ${Number(c.chart.ppk).toFixed(2)}` : ''}{c.chart.capability ? ` · ${c.chart.capability}` : ''}</p>
             <ControlChart c={c.chart} values={values} labels={c.points.map((p) => `${p.sampleNo} (${p.lotNo})`)} shownValues={c.points.map((p) => p.reported ?? String(Number(p.value)))} />
             <h3>Nelson rule breaks</h3>
+            <p className="muted small">Only Nelson rules 1 and 2 apply (a point beyond 3 sigma; nine in a row on one side). Colony counts (CFU tests: EM, water micro, bioburden) are not trended: they are judged by their alert and action limits.</p>
             {!c.chart.breaks.length ? <p className="all-good"><span aria-hidden="true">✓</span> No Nelson rule broken.</p> : (
               <div className="table-wrap"><table className="masters" aria-label="Rule breaks">
                 <thead><tr><th>Rule</th><th>What</th><th>Points</th></tr></thead>

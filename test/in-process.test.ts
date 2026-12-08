@@ -225,6 +225,8 @@ describe('on the server', () => {
     // Matched by the request test's code ('bu'); ipc_field is the TrueBatch field it fills ('results'), ipc_code the code.
     const rows = await t.owner.unsafe(`select test_key, reported, request_id, purpose, individual_values::text[] as individual, figure, ipc_field, ipc_code from ${t.schema}_report.result_v1 where coa_number = '${no}'`);
     expect(rows).toEqual([{ test_key: 'bu', reported: '100.1', request_id: 'B26101/blend', purpose: 'in_process', individual: values, figure: 'mean', ipc_field: 'results', ipc_code: 'bu' }]);
+    // 1.28.40: containers_tested: the individual values kept with the result.
+    expect((await t.owner.unsafe(`select containers_tested from ${t.schema}_report.result_v1 where coa_number = '${no}'`))[0]).toEqual({ containers_tested: values.length });
     // sample_v1 (MMS D-77): the sample with its quantity split into a number and its unit, who took it, and its status.
     const [sv] = await t.owner.unsafe(`select sample_number, lot_number, item_kind, purpose, quantity::text, unit, sampled_by, status, request_id from ${t.schema}_report.sample_v1 where request_id = 'B26101/blend'`);
     expect(sv).toMatchObject({ lot_number: 'B26101', item_kind: 'PRODUCT', purpose: 'in_process', quantity: '10', unit: 'unit doses', sampled_by: 'ANALYST', status: 'decided', request_id: 'B26101/blend' });

@@ -16,7 +16,7 @@ import { SAMPLE_PURPOSES, type SamplePurpose } from '../../shared/engine/sample.
 import { excursionLevel, type Level } from '../../shared/engine/monitoring.js';
 import { adverseTrends, type Adverse, type EmResult, type Isolate } from '../../shared/engine/em-trends.js';
 import type { MonitoringDoc } from '../../shared/master/monitoring.js';
-import type { SamplingKind } from '../../shared/master/monitoring.js';
+import { judgedGrade, type SamplingKind } from '../../shared/master/monitoring.js';
 import {
   CAPABILITY_MIN_N, TAT_DEFAULT_DAYS, TREND_RULES, assignRefusal, capabilityNeeds, chartTrend, trendedTest, dueOn, kpis, plantDay, summaryOf, addDays,
   type KpiAnalysis, type KpiSample,
@@ -147,8 +147,8 @@ export async function emAdverse(q: Sql | Tx): Promise<(Adverse & { answer: { rea
   const plans = planIds.length ? await q<{ id: number; doc: MonitoringDoc }[]>`select id::int, doc from master_versions where id = any(${planIds})` : [];
   const results: EmResult[] = rows.map((r) => {
     const set = plans.find((p) => p.id === r.m.planVersionId)?.doc.points.find((p) => p.key === r.m.point)?.samplings.find((x) => x.key === r.m.sampling)?.adverse;
-    return { sampleId: r.sampleId, sampleNo: r.sampleNo, on: r.m.takenOn, room: r.room, point: r.m.pointCode, sampling: r.m.sampling, kind: r.m.kind, grade: r.m.grade,
-      level: emLevel({ value: r.value, unit: r.unit, pass: r.pass, limit: r.m.limit, grade: r.m.grade, kind: r.m.kind as SamplingKind }), ...(set ? { rule: set } : {}) };
+    return { sampleId: r.sampleId, sampleNo: r.sampleNo, on: r.m.takenOn, room: r.room, point: r.m.pointCode, sampling: r.m.sampling, kind: r.m.kind, grade: judgedGrade(r.m),
+      level: emLevel({ value: r.value, unit: r.unit, pass: r.pass, limit: r.m.limit, grade: judgedGrade(r.m), kind: r.m.kind as SamplingKind }), ...(set ? { rule: set } : {}) };
   });
   const isolates = await q<Isolate[]>`
     select c.id::int, coalesce(s.item->>'code', e.point->>'where') as room, e.point->>'code' as point, c.payload->>'genus' as genus,
@@ -499,7 +499,7 @@ async function apqr(q: Sql, f: { of: 'product' | 'material'; code: string; from:
   // EM and water in the period (the plant's monitoring: LIMS does not know which rooms made the batch): per point and
   // sampling, the decided results and how many were over the alert or action level; the excursions recorded.
   const em = await q<{ point: string; pointName: string; where: string; grade: string | null; kind: SamplingKind; value: string | null; unit: string | null; pass: boolean | null; limit: Limit | null }[]>`
-    select s.monitoring->>'pointCode' as point, s.monitoring->>'pointName' as "pointName", s.item->>'code' as where, s.monitoring->>'grade' as grade, s.monitoring->>'kind' as kind,
+    select s.monitoring->>'pointCode' as point, s.monitoring->>'pointName' as "pointName", s.item->>'code' as where, coalesce(s.monitoring->>'pointGrade', s.monitoring->>'grade') as grade, s.monitoring->>'kind' as kind,
       r->>'value' as value, r->>'unit' as unit, (r->>'pass')::boolean as pass, s.monitoring->'limit' as limit
     from samples s join sample_events d on d.sample_id = s.id and d.kind in ('approved', 'rejected')
     left join lateral (select j from jsonb_array_elements(coalesce(d.payload->'results', '[]'::jsonb)) j where j->>'key' = s.monitoring->>'testKey' limit 1) rr(r) on true

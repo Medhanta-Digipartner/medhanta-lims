@@ -408,6 +408,14 @@ describe('studies on the server', () => {
     const r = (await as('viewer', 'GET', '/api/stability/ongoing')).json() as { flags: { productCode: string; flag: string | null; studies: string[] }[] };
     expect(r.flags.find((f) => f.productCode === 'FG-001')).toMatchObject({ flag: null, studies: [expect.stringMatching(/^STB26/)] });
     expect(r.flags.find((f) => f.productCode === 'FG-002')).toMatchObject({ flag: null, answer: { text: 'Launch next year', by: 'QCMAN' } });
+    // Auditor round 4 (1.28.40): stability_ongoing_answer_v1 publishes QA's answer with who and when.
+    const [pub] = await t.owner.unsafe(`select year, product_code, pack, justification, answered_by, answered_by_employee_id, answered_at, answer_id
+      from ${t.schema}_report.stability_ongoing_answer_v1 where product_code = 'FG-002'`);
+    expect(pub).toMatchObject({ product_code: 'FG-002', pack: 'any', justification: 'Launch next year', answered_by: 'QCMAN',
+      answered_by_employee_id: (await t.owner.unsafe(`select employee_id from users where username = 'qcman'`))[0]!.employee_id });
+    expect(pub!.year).toBe((await as('viewer', 'GET', '/api/stability/ongoing')).json().year);
+    expect(pub!.answer_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(pub!.answered_at).toBeInstanceOf(Date);
   });
 
   it('chamber capacity: the units booked per chamber and condition', async () => {

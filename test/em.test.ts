@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { plantToday } from '../server/routes/inventory.js';
-import { monitoringChecks, monitoringSchema, type MonitoringDoc, type PlanSpec } from '../shared/master/monitoring.js';
+import { monitoringChecks, monitoringSchema, pointGrade, pointWhere, type MonitoringDoc, type PlanSpec } from '../shared/master/monitoring.js';
 import { specSchema, type SpecDoc } from '../shared/master/spec.js';
 import { addDays } from '../shared/engine/stability.js';
 import {
@@ -64,6 +64,14 @@ describe('the monitoring plan (LIMS-36, LIMS-37)', () => {
     expect(msgs(plan([roomPoint(both)]), m)).toMatch(/at-rest action limit \(NMT 50 CFU \(alert above 25\)\) is looser than the in-operation one \(NMT 5 CFU/);
     const a = monitoringChecks(plan([roomPoint([sampling()], 'A')]), specs(ok));
     expect(a).toEqual([expect.objectContaining({ level: 'warning', message: expect.stringMatching(/grade A acts on any colony/) })]);
+  });
+  it('1.28.40 a point may be graded cleaner than its room (a grade A zone in a grade B room), never less clean; water points have no grade', () => {
+    const zone = { ...roomPoint([sampling()]), grade: 'A' };
+    expect(monitoringChecks(plan([zone]), specs(ok))).toEqual([expect.objectContaining({ level: 'warning', message: expect.stringMatching(/grade A acts on any colony/) })]);
+    expect(msgs(plan([{ ...roomPoint([sampling()]), grade: 'C' }]))).toMatch(/B101-SP1: point grade C is less clean than its room \(grade B\)/);
+    expect(msgs(plan([{ ...waterPoint(['toc', 'cond', 'micro']), grade: 'A' }]))).toMatch(/a water point has no clean-room grade/);
+    expect(pointWhere(plan([zone]).points[0]!)).toBe('B101 Filling room (grade B; point grade A)');
+    expect([pointGrade(plan([zone]).points[0]!), pointGrade(plan([roomPoint()]).points[0]!), pointGrade(plan([waterPoint(['toc'])]).points[0]!)]).toEqual(['A', 'B', null]);
   });
   it('LIMS-37 each water system is tested at its points for what its pharmacopoeial specification asks; an in-house water specification is refused', () => {
     expect(monitoringChecks(plan([waterPoint(['toc', 'cond', 'micro'])]), specs(ok))).toEqual([]);
@@ -292,6 +300,10 @@ describe('EM and water on the server', () => {
     await analysed(emMethod.id, plateSample, '7', true);
     const list = (await as('viewer', 'GET', '/api/em/excursions')).json() as { pending: { sampleId: number; level: string; shown: string }[]; excursions: unknown[] };
     expect(list.pending).toEqual([expect.objectContaining({ sampleId: plateSample, level: 'action', point: expect.objectContaining({ code: 'B101-SP1' }) })]);
+    // 1.28.40: before QC's decision (its OOS still open) em_v1 gives the reviewed result and its level; decision empty.
+    expect(await t.owner.unsafe(`select value, unit, level, limit_text, decision, point_grade, room_grade, limit_set from ${t.schema}_report.em_v1 where sample_number = $1`,
+      [(await as('viewer', 'GET', `/api/samples/${plateSample}`)).json().sample.sampleNo])).toEqual([{ value: '7', unit: 'CFU', level: 'ACTION', limit_text: 'NMT 5 CFU (alert above 3)',
+      decision: null, point_grade: 'B', room_grade: 'B', limit_set: 'SPEC-EM-B v1: Settle plate (4 h)' }]);
     // The analysis's out-of-limit result opened its OOS (the existing flow).
     expect((await as('sampler', 'GET', `/api/samples/${plateSample}`)).json().oos).toHaveLength(1);
     // oos_v1 says where an EM OOS is: the point and its room (no batch picked here); lot_number as before.
@@ -389,6 +401,10 @@ describe('EM and water on the server', () => {
     expect(plan[2]).toEqual({ point_code: 'B101-SP1', sampling_key: 'sp', room_master_id: 'rm-b', room_grade: 'B', water_system: null, critical: false, frequency: 'daily', state: 'in operation',
       adverse_n: 2, adverse_m: 3, limit_text: 'NMT 5 CFU (alert above 3)', alert_limit: '3', action_limit: '5', plan_state: 'EFFECTIVE', change_control: 'CC-2026-090', approved_by: 'QUALITY' });
     expect(plan[0]).toMatchObject({ critical: true, room_grade: 'A' });
+    // 1.28.40: the point's grade (the room's: no own grade here) and the limit set its sampling names.
+    expect(await t.owner.unsafe(`select point_code, point_grade, limit_set from ${t.schema}_report.em_plan_v1 where plan_number = 'EMP-001' and sampling_key in ('sp', 'toc') order by point_code`)).toEqual([
+      { point_code: 'A101-SP1', point_grade: 'A', limit_set: 'SPEC-EM-B: Settle plate (4 h)' }, { point_code: 'B101-SP1', point_grade: 'B', limit_set: 'SPEC-EM-B: Settle plate (4 h)' },
+      { point_code: 'PW-04', point_grade: null, limit_set: 'SPEC-PW: TOC' }]);
     expect(plan[5]).toMatchObject({ water_system: 'PW', room_master_id: null, state: null, frequency: 'weekly', adverse_n: 3, adverse_m: 5, alert_limit: '400', action_limit: '500' });
   });
 
@@ -484,4 +500,26 @@ describe('EM and water on the server', () => {
     expect(pending.find((p) => p.sampleId === high)).toMatchObject({ level: 'action' });
     expect(pending.find((p) => p.sampleId === quiet)).toBeUndefined();
   }, 120_000);
+  it('1.28.40 a point graded A in a grade B room (a LAF zone) is judged as grade A; em_v1 and em_plan_v1 give its own grade beside the room\'s', async () => {
+    const v = (await as('viewer', 'GET', `/api/master-versions/${planId}`)).json() as { doc: MonitoringDoc };
+    const base = v.doc.points[0]!;
+    const doc = { header: { number: 'EMP-002', name: 'LAF zones', shifts: 2 }, points: [{ ...base, key: 'z1', code: 'B101-LAF1', name: 'Under the filling LAF', grade: 'A', samplings: [base.samplings[0]] }] };
+    const c = await as('author', 'POST', '/api/masters', { kind: 'monitoring', doc });
+    expect(c.statusCode, c.body).toBe(200);
+    const id = c.json().id as number;
+    expect((await as('viewer', 'GET', `/api/master-versions/${id}`)).json().doc.points[0]).toMatchObject({ grade: 'A', room: { code: 'B101', grade: 'B' } });
+    await approve(id);
+    const r = await as('sampler', 'POST', '/api/em/take', { planVersionId: id, point: 'z1', sampling: base.samplings[0]!.key });
+    expect(r.statusCode, r.body).toBe(200);
+    const sid = r.json().sampleId as number;
+    expect((await as('sampler', 'GET', `/api/samples/${sid}`)).json().sample.monitoring).toMatchObject({ grade: 'B', pointGrade: 'A' });
+    expect((await as('sampler', 'POST', `/api/samples/${sid}/receive`, { condition: 'Plate closed' })).statusCode).toBe(200);
+    await analysed(emMethod.id, sid, '1');
+    const pending = (await as('viewer', 'GET', '/api/em/excursions')).json().pending as { sampleId: number; level: string; why: string }[];
+    expect(pending.find((p) => p.sampleId === sid)).toMatchObject({ level: 'action', why: 'Grade A: 1 CFU (any colony is acted on).' });
+    expect(await t.owner.unsafe(`select room_grade, point_grade, value, level, decision from ${t.schema}_report.em_v1 where sample_number = $1`, [r.json().sampleNo]))
+      .toEqual([{ room_grade: 'B', point_grade: 'A', value: '1', level: 'ACTION', decision: null }]);
+    expect(await t.owner.unsafe(`select room_grade, point_grade, adverse_n, adverse_m from ${t.schema}_report.em_plan_v1 where plan_number = 'EMP-002'`))
+      .toEqual([{ room_grade: 'B', point_grade: 'A', adverse_n: 2, adverse_m: 3 }]);
+  });
 });
