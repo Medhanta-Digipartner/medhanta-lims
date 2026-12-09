@@ -522,4 +522,26 @@ describe('EM and water on the server', () => {
     expect(await t.owner.unsafe(`select room_grade, point_grade, adverse_n, adverse_m from ${t.schema}_report.em_plan_v1 where plan_number = 'EMP-002'`))
       .toEqual([{ room_grade: 'B', point_grade: 'A', adverse_n: 2, adverse_m: 3 }]);
   });
+  it('1.28.43 auditor views: em_sample_v1 (who took each sample, state, receipt), utility_point_v1 (water points and missing tests), cleanroom_zone_v1 (room and zone grades)', async () => {
+    const emp = (await t.owner.unsafe(`select employee_id from users where username = 'sampler'`))[0]!.employee_id as string;
+    const all = await t.owner.unsafe(`select * from ${t.schema}_report.em_sample_v1 order by sampled_at, sample_number`);
+    const em = await t.owner.unsafe(`select em_id from ${t.schema}_report.em_v1`);
+    expect(all.map((r) => r.em_id).sort()).toEqual(em.map((r) => r.em_id).sort());
+    expect(all[0]).toMatchObject({ plan_number: 'EMP-001', point_code: 'B101-SP1', point_kind: 'ROOM', room_code: 'B101', room_master_id: 'rm-b', room_grade: 'B', point_grade: 'B',
+      critical: false, sampling_kind: 'settle plate', state: 'in operation', frequency: 'daily', quantity: '1 plate', identify: 'on action', sampled_by: 'SAMPLER',
+      sampled_by_employee_id: emp, received_by: 'SAMPLER', received_condition: 'Plate closed, incubated 30-35 °C', taken_again_reason: null, source: 'plan' });
+    expect(all[0]!.received_at.getTime()).toBeGreaterThanOrEqual(all[0]!.sampled_at.getTime());
+    expect(all.find((r) => r.point_code === 'A101-SP1')).toMatchObject({ critical: true, point_grade: 'A' });
+    expect(all.find((r) => r.point_kind === 'WATER')).toMatchObject({ water_system: 'PW', room_code: null, point_grade: null, state: null, quantity: '250 mL' });
+    expect(all.filter((r) => r.taken_again_reason).length).toBeGreaterThanOrEqual(1);
+    expect(await t.owner.unsafe(`select plan_number, utility_type, system_code, system_name, point_code, samplings, tests_required, tests_not_sampled, plan_state
+      from ${t.schema}_report.utility_point_v1 where plan_number = 'EMP-001'`)).toEqual([{ plan_number: 'EMP-001', utility_type: 'water', system_code: 'PW',
+      system_name: 'Purified water', point_code: 'PW-04', samplings: ['TOC: weekly', 'conductivity: weekly', 'micro: weekly'], tests_required: ['TOC', 'conductivity', 'micro'],
+      tests_not_sampled: [], plan_state: 'EFFECTIVE' }]);
+    expect(await t.owner.unsafe(`select plan_number, room_code, room_grade, zone_grade, cleaner_than_room, points, point_codes, critical_points, sampling_kinds, states
+      from ${t.schema}_report.cleanroom_zone_v1 order by plan_number, room_code, zone_grade`)).toEqual([
+      { plan_number: 'EMP-001', room_code: 'A101', room_grade: 'A', zone_grade: 'A', cleaner_than_room: false, points: 1, point_codes: ['A101-SP1'], critical_points: 1, sampling_kinds: ['settle plate'], states: ['in operation'] },
+      { plan_number: 'EMP-001', room_code: 'B101', room_grade: 'B', zone_grade: 'B', cleaner_than_room: false, points: 1, point_codes: ['B101-SP1'], critical_points: 0, sampling_kinds: ['settle plate'], states: ['at rest', 'in operation'] },
+      { plan_number: 'EMP-002', room_code: 'B101', room_grade: 'B', zone_grade: 'A', cleaner_than_room: true, points: 1, point_codes: ['B101-LAF1'], critical_points: 0, sampling_kinds: ['settle plate'], states: ['in operation'] }]);
+  });
 });
