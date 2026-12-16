@@ -78,6 +78,18 @@ describe('the batches of every TrueBatch production edition', () => {
       await t.owner.unsafe(`alter table ${S.lq}.batch_fact_v1 drop column status_text`);
     }
   });
+
+  it('LIMS-27 r73: the released packing batches name the bulk they were packed from and their pack type; a view without them reads null', async () => {
+    await t.owner.unsafe(`alter table ${S.lqp}.packing_batch_v1 add column bulk_product_code text, add column pack_type text;
+      insert into ${S.lqp}.packing_batch_v1 (batch_number, product_code, status, completed_at, released, bulk_product_code, pack_type)
+        values ('TLP260005', 'PK-001', 'RELEASED', now(), true, 'LQ-001', 'bottle')`);
+    try {
+      const r = await t.app.links.truebatch.releasedSince('2000-01-01');
+      expect(r.state === 'ok' && r.value.map((b) => [b.batchNumber, b.bulkCode, b.packType])).toEqual([['TL260009', null, null], ['TLP260005', 'LQ-001', 'bottle']]);
+    } finally {
+      await t.owner.unsafe(`delete from ${S.lqp}.packing_batch_v1 where batch_number = 'TLP260005'; alter table ${S.lqp}.packing_batch_v1 drop column bulk_product_code, drop column pack_type`);
+    }
+  });
 });
 
 // Loop round 5 (1 Dec 2026, TI260034): the rooms a batch used, read from its edition's equipment_use_v1, so a per-batch

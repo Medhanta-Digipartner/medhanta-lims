@@ -113,15 +113,15 @@ function StudiesTab({ me, onOpen }: { me: Me; onOpen: (id: number) => void }) {
       </section>
       <section className="dash-panel samples-waiting" aria-label="On-going stability">
         <div className="panel-head"><h2>On-going stability {ongoing?.year}</h2><span className="pill">{flags.length}</span></div>
-        <p className="muted small">At least one batch a year per strength and primary pack (LIMS-27), from the batches TrueBatch released this year.
+        <p className="muted small">At least one batch a year per strength and primary pack (LIMS-27), from the batches TrueBatch released this year; a packed product is cleared by a study of its bulk in that pack.
           {ongoing && ongoing.link !== 'ok' && ` TrueBatch ${ongoing.link === 'down' ? 'does not answer' : 'is not linked'}: no batches are read.`}</p>
         {ongoing && ongoing.flags.length > 0 && (
           <ul className="link-states">
             {ongoing.flags.map((f) => (
               <li key={`${f.productCode}:${f.pack}`} className={f.flag ? 'off' : 'ok'}>
-                <b>{f.productCode}</b> {f.productName}{f.pack ? ` · ${f.pack}` : ''} · released {f.released.join(', ')}
+                <b>{f.productCode}</b> {f.productName}{f.pack ? ` · ${f.pack}` : ''}{f.bulkCode ? ` · packed from ${f.bulkCode}` : ''} · released {f.released.join(', ')}
                 {f.studies.length > 0 && <span> · on study: {f.studies.join(', ')}</span>}
-                {f.answer && <span> · QA: {f.answer.text} ({f.answer.by})</span>}
+                {f.answer && !f.studies.length && <span> · QA: {f.answer.text} ({f.answer.by})</span>}
                 {f.flag && <span className="chip chip-warn">{f.flag}</span>}
                 {f.flag && can(me, 'qc.approve') && <button className="link dark" onClick={() => setAnswering({ productCode: f.productCode, pack: f.pack ?? ANY_PACK })}>Record why not</button>}
               </li>))}

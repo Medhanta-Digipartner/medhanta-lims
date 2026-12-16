@@ -41,7 +41,7 @@ export interface Excursion {
   checked: { personName: string; at: string } | null; assessed: { personName: string; at: string; payload: { text?: string } } | null;
   affected: { studyId: number; studyNo: string; condition: string; months: number[] }[]; checkRefusal: string | null; assessRefusal: string | null;
 }
-export interface Ongoing { year: number; link: LinkState; flags: { productCode: string; productName: string; pack: string | null; released: string[]; studies: string[]; answer: { text: string; by: string } | null; flag: string | null }[] }
+export interface Ongoing { year: number; link: LinkState; flags: { productCode: string; productName: string; pack: string | null; released: string[]; studies: string[]; answer: { text: string; by: string } | null; flag: string | null; bulkCode?: string }[] }
 export interface Capacity { today: string; years: number[]; rows: { chamber: ChamberRef; condition: string; studies: string[]; now: number; byYear: Record<number, number>; unit: string }[] }
 
 export const listProtocols = () => api<ProtocolRow[]>('GET', '/api/masters?kind=protocol');

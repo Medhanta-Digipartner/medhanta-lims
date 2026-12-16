@@ -149,30 +149,69 @@ export function extraRefusal(events: readonly StudyEvent[], entry: number, perso
 }
 
 // ---- Ongoing stability (LIMS-27) ----
-/** The pack QA answers for when the product has no on-going protocol at all. */
+/** The pack QA answers for when the product has no on-going protocol at all, and for a packed product (one primary pack). */
 export const ANY_PACK = 'any';
-export interface OngoingFlag { productCode: string; productName: string; pack: string | null; released: string[]; studies: string[]; answer: { text: string; by: string } | null; flag: string | null }
+export interface OngoingFlag {
+  productCode: string; productName: string; pack: string | null; released: string[]; studies: string[]; answer: { text: string; by: string } | null; flag: string | null;
+  /** A packed product (a packing edition's batches): the bulk (the strength) it is packed from. */
+  bulkCode?: string;
+}
+/** A batch TrueBatch released this year; a packing edition's names its bulk product and its pack type (blister, bottle). */
+export interface OngoingReleased { productCode: string; productName: string; batch: string; bulkCode?: string | null; packType?: string | null }
 /**
- * Per product (a strength in master data) and primary pack: the batches TrueBatch released this year, and the
- * on-going studies started this year. Flagged when batches were released but no on-going study was started (and QA has
- * not answered it), or when the product has no effective on-going protocol at all.
+ * Per product (a strength in master data) and primary pack (EU GMP 6.27: at least one batch a year of every strength
+ * and every primary pack made that year): the batches TrueBatch released this year, and the on-going studies started
+ * this year. Flagged when batches were released but no on-going study was started (and QA has not answered it), or
+ * when the product has no effective on-going protocol at all.
+ *
+ * Fix round r73 (16 Dec 2026): a packing edition's product (PK-..., packed from a bulk) is that strength in one
+ * primary pack. It is one row, and a bulk that was packed this year has no row of its own (the bulk is not a marketed
+ * pack). The row is satisfied by an on-going study on the pack product's own protocol, or on a protocol of its bulk
+ * whose container closure is this pack: the bulk was packed into this one pack product only this year, or the
+ * protocol's container closure names the pack type of the packing batches ("blister", "bottle"; when one of the bulk's protocols names it, only those count).
  */
-export function ongoingFlags(released: readonly { productCode: string; productName: string; batch: string }[],
+export function ongoingFlags(released: readonly OngoingReleased[],
   protocols: readonly { productCode: string; pack: string }[], studies: readonly { productCode: string; pack: string; studyNo: string }[],
   answers: readonly { productCode: string; pack: string; text: string; by: string }[]): OngoingFlag[] {
-  const products = [...new Map(released.map((r) => [r.productCode, r.productName])).entries()].sort(([a], [b]) => a.localeCompare(b));
+  const answerOf = (productCode: string, pack: string) => {
+    const a = answers.find((x) => x.productCode === productCode && x.pack === pack);
+    return a ? { text: a.text, by: a.by } : null;
+  };
+  const packed = released.filter((r) => r.bulkCode);
+  const bulksPacked = new Set(packed.map((r) => r.bulkCode!));
+  const products = [...new Map(released.filter((r) => r.bulkCode || !bulksPacked.has(r.productCode)).map((r) => [r.productCode, r.productName])).entries()]
+    .sort(([a], [b]) => a.localeCompare(b));
   return products.flatMap(([productCode, productName]): OngoingFlag[] => {
-    const batches = released.filter((r) => r.productCode === productCode).map((r) => r.batch);
+    const mine = released.filter((r) => r.productCode === productCode);
+    const batches = mine.map((r) => r.batch);
+    const bulkCode = mine.find((r) => r.bulkCode)?.bulkCode ?? undefined;
+    if (bulkCode) {
+      const packTypes = [...new Set(mine.map((r) => r.packType?.trim().toLowerCase()).filter((x): x is string => !!x))];
+      const onlyPack = new Set(packed.filter((r) => r.bulkCode === bulkCode).map((r) => r.productCode)).size === 1;
+      const names = (p: { pack: string }) => packTypes.some((t) => p.pack.toLowerCase().includes(t));
+      // The bulk's protocols that name this pack type; none: all of them when this is the only pack of the bulk.
+      const byType = protocols.some((p) => p.productCode === bulkCode && names(p));
+      const fits = (p: { productCode: string; pack: string }) => p.productCode === productCode
+        || (p.productCode === bulkCode && (byType ? names(p) : onlyPack));
+      const answer = answerOf(productCode, ANY_PACK);
+      if (!protocols.some(fits)) {
+        return [{ productCode, productName, pack: null, bulkCode, released: batches, studies: [], answer,
+          flag: answer ? null : `${batches.length} batch${batches.length === 1 ? '' : 'es'} released this year and no effective on-going stability protocol for this pack (nor for ${bulkCode} in it).` }];
+      }
+      const on = studies.filter(fits).map((s) => s.studyNo);
+      return [{ productCode, productName, pack: null, bulkCode, released: batches, studies: on, answer,
+        flag: on.length || answer ? null : `No on-going study started this year for this pack: put a batch on study, or QA records why not.` }];
+    }
     const packs = [...new Set(protocols.filter((p) => p.productCode === productCode).map((p) => p.pack))];
     if (!packs.length) {
-      const a = answers.find((x) => x.productCode === productCode && x.pack === ANY_PACK);
-      return [{ productCode, productName, pack: null, released: batches, studies: [], answer: a ? { text: a.text, by: a.by } : null,
+      const a = answerOf(productCode, ANY_PACK);
+      return [{ productCode, productName, pack: null, released: batches, studies: [], answer: a,
         flag: a ? null : `${batches.length} batch${batches.length === 1 ? '' : 'es'} released this year and no effective on-going stability protocol.` }];
     }
     return packs.map((pack) => {
       const on = studies.filter((s) => s.productCode === productCode && s.pack === pack).map((s) => s.studyNo);
-      const a = answers.find((x) => x.productCode === productCode && x.pack === pack);
-      return { productCode, productName, pack, released: batches, studies: on, answer: a ? { text: a.text, by: a.by } : null,
+      const a = answerOf(productCode, pack);
+      return { productCode, productName, pack, released: batches, studies: on, answer: a,
         flag: on.length || a ? null : `No on-going study started this year for ${pack}: put a batch on study, or QA records why not.` };
     });
   });

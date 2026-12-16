@@ -506,7 +506,7 @@ export function stabilityRoutes(app: FastifyInstance, sql: Sql) {
       where v.doc->'header'->>'purpose' = 'ongoing' and s.t0 >= ${`${year}-01-01`}::date`;
     const answers = await sql<{ productCode: string; pack: string; text: string; by: string }[]>`
       select a.product_code as "productCode", a.pack, a.text, u.full_name as by from stability_ongoing_answers a join users u on u.id = a.person_id where a.year = ${year}`;
-    const released = r.state === 'ok' ? r.value.filter((b) => b.productCode).map((b) => ({ productCode: b.productCode!, productName: b.productName ?? '', batch: b.batchNumber })) : [];
+    const released = r.state === 'ok' ? r.value.filter((b) => b.productCode).map((b) => ({ productCode: b.productCode!, productName: b.productName ?? '', batch: b.batchNumber, bulkCode: b.bulkCode, packType: b.packType })) : [];
     return { year, link: r.state, flags: ongoingFlags(released, protocols, studies, answers) };
   });
 

@@ -147,6 +147,35 @@ describe('on-going stability, capacity and excursions', () => {
     const answered = ongoingFlags(released, protocols, [], [{ productCode: 'FG-001', pack: 'HDPE bottle', text: 'Pack discontinued', by: 'QA' }]);
     expect(answered.find((f) => f.pack === 'HDPE bottle')).toMatchObject({ flag: null, answer: { text: 'Pack discontinued' } });
   });
+  it('LIMS-27 r73 a packed product is one row (its strength in one primary pack), cleared by an on-going study of its bulk in that pack; the packed bulk has no row of its own', () => {
+    const released = [
+      { productCode: 'FG-001', productName: 'Examplol 500 mg tablets', batch: 'B1' },
+      { productCode: 'PK-001-B10', productName: 'Examplol 500 mg, blister 10 x 10', batch: 'P1', bulkCode: 'FG-001', packType: 'blister' },
+      { productCode: 'PK-001-H30', productName: 'Examplol 500 mg, HDPE bottle 30', batch: 'P2', bulkCode: 'FG-001', packType: 'bottle' },
+      { productCode: 'FG-003', productName: 'Examplol 1 g tablets', batch: 'B3' },
+      { productCode: 'PK-003-B10', productName: 'Examplol 1 g, blister 10 x 10', batch: 'P3', bulkCode: 'FG-003', packType: 'carton' },
+      { productCode: 'PK-004', productName: 'Examplol 2 g, blister', batch: 'P4', bulkCode: 'FG-004', packType: 'blister' },
+    ];
+    const protocols = [{ productCode: 'FG-001', pack: 'PVC/PVdC-Alu blister, 10 tablets' }, { productCode: 'FG-001', pack: 'HDPE bottle with PP cap' },
+      { productCode: 'FG-003', pack: 'Alu-Alu blister, 10 tablets' }];
+    const studies = [{ productCode: 'FG-001', pack: 'PVC/PVdC-Alu blister, 10 tablets', studyNo: 'STB26001' }, { productCode: 'FG-003', pack: 'Alu-Alu blister, 10 tablets', studyNo: 'STB26002' }];
+    const answers = [{ productCode: 'PK-001-B10', pack: 'any', text: 'Protocol being prepared', by: 'QA' }];
+    const flags = ongoingFlags(released, protocols, studies, answers);
+    expect(flags.map((f) => [f.productCode, f.bulkCode, f.pack, f.studies, f.flag])).toEqual([
+      // The blister study of FG-001 clears the blister pack, not the bottle: the protocol names the pack type.
+      ['PK-001-B10', 'FG-001', null, ['STB26001'], null],
+      ['PK-001-H30', 'FG-001', null, [], 'No on-going study started this year for this pack: put a batch on study, or QA records why not.'],
+      // The only pack of FG-003 this year (its pack type, carton, names no protocol): the bulk's study counts.
+      ['PK-003-B10', 'FG-003', null, ['STB26002'], null],
+      ['PK-004', 'FG-004', null, [], '1 batch released this year and no effective on-going stability protocol for this pack (nor for FG-004 in it).'],
+    ]);
+    // QA's answer given before the study stays on the row.
+    expect(flags[0]!.answer).toEqual({ text: 'Protocol being prepared', by: 'QA' });
+    // A protocol of the pack product itself counts too, and QA answers a pack row once (pack "any").
+    const own = ongoingFlags(released.slice(2, 3), [{ productCode: 'PK-001-H30', pack: 'HDPE bottle' }], [{ productCode: 'PK-001-H30', pack: 'HDPE bottle', studyNo: 'STB26003' }], []);
+    expect(own).toEqual([expect.objectContaining({ productCode: 'PK-001-H30', studies: ['STB26003'], flag: null })]);
+    expect(ongoingFlags(released.slice(2, 3), protocols, [], [{ productCode: 'PK-001-H30', pack: 'any', text: 'Pack discontinued', by: 'QA' }])[0]).toMatchObject({ flag: null });
+  });
   it('chamber capacity: units in each chamber and condition now and at the start of each coming year', () => {
     const e = [ev(1, 'placed', { condition: 'lt', chamber, quantity: '160' }), ev(2, 'placed', { condition: 'acc', chamber: { ...chamber, itemId: 'eq-ch2', code: 'CH-02' }, quantity: '60' }),
       ev(3, 'pulled', { condition: 'lt', month: 0 })];

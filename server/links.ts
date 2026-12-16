@@ -222,6 +222,9 @@ export interface BatchRead {
   // Screen round 2 Dec 2026 (D3b): the status in TrueBatch's own words ("manufacturing complete", which status
   // IN_PRODUCTION does not tell apart); null from an edition whose view has no status_text yet.
   statusText?: string | null;
+  // Fix round r73: a packing edition's batch names the bulk product it was packed from and its pack type (blister,
+  // bottle); read for the on-going stability programme only (releasedSince); absent elsewhere.
+  bulkCode?: string | null; packType?: string | null;
 }
 /** A batch's status as TrueBatch shows it: its own words when the edition gives them, else the status code in words. */
 export const batchStatusWords = (b: Pick<BatchRead, 'status' | 'statusText'>) => b.statusText || b.status.replaceAll('_', ' ').toLowerCase();
@@ -297,10 +300,11 @@ export const truebatchClient = (links: Link | EditionLink[]) => {
       return r.state === 'ok' ? { ...r, value: r.value.sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '') || a.batchNumber.localeCompare(b.batchNumber)) } : r;
     },
     releasedSince: async (date: string) => {
-      const r = await allEditions(production, async (q, v, ed) => (await q<BatchRow[]>`
-        select ${q.unsafe(BATCH_COLS)} from ${v(batchView(ed))} b where released is true
+      const r = await allEditions(production, async (q, v, ed) => (await q<(BatchRow & { bulk_code: string | null; pack_type: string | null })[]>`
+        select ${q.unsafe(BATCH_COLS)}, to_jsonb(b) ->> 'bulk_product_code' as bulk_code, to_jsonb(b) ->> 'pack_type' as pack_type
+        from ${v(batchView(ed))} b where released is true
           and (coalesce((to_jsonb(b) ->> 'released_at')::timestamptz, completed_at) at time zone 'Asia/Kolkata')::date >= ${date}::date
-        order by product_code, batch_number limit 2000`).map((x) => batchOf(x, ed)));
+        order by product_code, batch_number limit 2000`).map((x) => ({ ...batchOf(x, ed), bulkCode: x.bulk_code ?? null, packType: x.pack_type ?? null })));
       return r.state === 'ok' ? { ...r, value: r.value.sort((a, b) => (a.productCode ?? '').localeCompare(b.productCode ?? '') || a.batchNumber.localeCompare(b.batchNumber)) } : r;
     },
     // Loop round 5 (1 Dec 2026, TI260034: EM samples of RM-207 and RM-208 were booked to a batch that never used them):
